@@ -1,0 +1,51 @@
+{
+  "title": "YallaMotor Used Cars Scraper",
+  "description": "Scrape used car listings from YallaMotor UAE. The actor paginates listing pages and optionally opens each listing page for full car details.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "startUrl": {
+      "title": "Start URL",
+      "type": "string",
+      "description": "Starting listing page URL. You can use the default /used-cars page or any filtered used-cars URL.",
+      "editor": "textfield",
+      "prefill": "https://uae.yallamotor.com/used-cars"
+    },
+    "collectDetails": {
+      "title": "Collect listing details",
+      "type": "boolean",
+      "description": "If enabled, the actor opens each listing page and extracts rich fields such as price, mileage, specs, and images.",
+      "editor": "checkbox",
+      "default": true
+    },
+    "results_wanted": {
+      "title": "Maximum number of listings",
+      "type": "integer",
+      "description": "Maximum number of listings to save.",
+      "minimum": 1,
+      "default": 20,
+      "prefill": 20,
+      "editor": "number"
+    },
+    "max_pages": {
+      "title": "Maximum listing pages",
+      "type": "integer",
+      "description": "Safety cap for how many listing pages to scan.",
+      "minimum": 1,
+      "default": 10,
+      "prefill": 3,
+      "editor": "number"
+    },
+    "proxyConfiguration": {
+      "title": "Proxy configuration",
+      "type": "object",
+      "description": "Use Apify Proxy for more reliable extraction in production.",
+      "editor": "proxy",
+      "default": {
+        "useApifyProxy": false
+      }
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}

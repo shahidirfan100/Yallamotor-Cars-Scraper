@@ -1,0 +1,6 @@
+{
+  "startUrl": "https://uae.yallamotor.com/used-cars",
+  "collectDetails": true,
+  "results_wanted": 20,
+  "max_pages": 3
+}

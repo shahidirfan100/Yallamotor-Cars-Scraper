@@ -1,0 +1,39 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "listing_id": "Listing ID",
+    "title": "Title",
+    "price_aed": "Price (AED)",
+    "year": "Year",
+    "mileage_km": "Mileage (KM)",
+    "city": "City",
+    "fuel_type": "Fuel Type",
+    "transmission": "Transmission",
+    "regional_specs": "Regional Specs",
+    "url": "URL",
+    "image_url": "Primary Image URL",
+    "images": "Vehicle Images",
+    "scraped_at": "Scraped At"
+  },
+  "views": {
+    "overview": {
+      "title": "Overview",
+      "transformation": {
+        "fields": [
+          "listing_id",
+          "title",
+          "price_aed",
+          "year",
+          "mileage_km",
+          "city",
+          "fuel_type",
+          "transmission",
+          "regional_specs",
+          "url",
+          "image_url",
+          "scraped_at"
+        ]
+      }
+    }
+  }
+}
