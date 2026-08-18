@@ -16,7 +16,7 @@
       "type": "boolean",
       "description": "If enabled, the actor opens each listing page and extracts rich fields such as price, mileage, specs, and images.",
       "editor": "checkbox",
-      "default": true
+      "default": false
     },
     "results_wanted": {
       "title": "Maximum number of listings",

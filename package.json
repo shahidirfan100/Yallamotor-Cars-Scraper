@@ -4,10 +4,10 @@
   "description": "Scrape used car listings and details from YallaMotor UAE.",
   "type": "module",
   "dependencies": {
-    "apify": "^3.6.0",
-    "crawlee": "^3.16.0",
+    "apify": "^3.7.2",
+    "crawlee": "^3.18.1",
     "cheerio": "^1.2.0",
-    "impit": "^0.14.2",
+    "impit": "^0.14.3",
     "tough-cookie": "^6.0.1"
   },
   "scripts": {

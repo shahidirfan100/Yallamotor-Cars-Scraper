@@ -9,12 +9,14 @@ await Actor.init();
 const BASE_URL = 'https://uae.yallamotor.com';
 const DEFAULT_START_URL = `${BASE_URL}/used-cars`;
 const RSC_TOKEN_FALLBACK = '17q52';
-const DETAIL_IMAGE_CONCURRENCY = 8;
+const DETAIL_IMAGE_CONCURRENCY = 5;
 const PAGE_REQUEST_TIMEOUT_MS = 45000;
 const DETAIL_REQUEST_TIMEOUT_MS = 18000;
 const PAGE_MAX_ATTEMPTS = 4;
-const DETAIL_MAX_ATTEMPTS = 2;
+const DETAIL_MAX_ATTEMPTS = 3;
 const MAX_CONSECUTIVE_BLOCKED_PAGES = 3;
+const DETAIL_STAGGER_MAX_MS = 600;
+const DETAIL_429_BACKOFF_MS = 1800;
 
 const IMAGE_VARIANT_SCORE = [
     /webp_listing_main/i,
@@ -354,7 +356,7 @@ const createSession = (proxyConf) => {
     };
 };
 
-const fetchPageWithRecovery = async ({ url, session }) => {
+const fetchPageWithRecovery = async ({ url, session, context }) => {
     let lastBlocked = null;
 
     for (let attempt = 1; attempt <= PAGE_MAX_ATTEMPTS; attempt++) {
@@ -368,10 +370,10 @@ const fetchPageWithRecovery = async ({ url, session }) => {
             }
 
             lastBlocked = { status: res.status, bodyLength: body.length };
-            log.warning(`Blocked response (status ${res.status}) for ${url}, attempt ${attempt}/${PAGE_MAX_ATTEMPTS}`);
+            log.warning(`Blocked response (status ${res.status}) for ${context}, attempt ${attempt}/${PAGE_MAX_ATTEMPTS}`);
         } catch (error) {
             lastBlocked = { error: error.message };
-            log.warning(`Request error for ${url}: ${error.message} (attempt ${attempt}/${PAGE_MAX_ATTEMPTS})`);
+            log.warning(`Request error for ${context}: ${error.message} (attempt ${attempt}/${PAGE_MAX_ATTEMPTS})`);
         }
 
         if (attempt < PAGE_MAX_ATTEMPTS) {
@@ -383,7 +385,9 @@ const fetchPageWithRecovery = async ({ url, session }) => {
     return null;
 };
 
-const fetchDetailImages = async ({ item, rscToken, session }) => {
+const fetchDetailImages = async ({ item, rscToken, session, startJitterMs = 0 }) => {
+    if (startJitterMs) await sleep(startJitterMs);
+
     const detailUrl = new URL(item.url);
     detailUrl.searchParams.set('_rsc', rscToken);
 
@@ -406,17 +410,31 @@ const fetchDetailImages = async ({ item, rscToken, session }) => {
             }
 
             lastFailure = { status: res.status };
+            const isRateLimited = res.status === 429;
+
+            if (attempt < DETAIL_MAX_ATTEMPTS) {
+                if (isRateLimited) {
+                    // IP-level rate limit: wait it out rather than rotating (rotation does not change the IP without a proxy).
+                    const retryAfterSeconds = Number(res.headers.get('retry-after'));
+                    const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+                        ? retryAfterSeconds * 1000
+                        : 0;
+                    await sleep(Math.min(3000, Math.max(DETAIL_429_BACKOFF_MS, retryAfterMs)) + Math.floor(Math.random() * 800));
+                } else {
+                    await sleep(300 + Math.floor(Math.random() * 400));
+                    if (attempt >= 2) await session.rotate();
+                }
+            }
         } catch (error) {
             lastFailure = { error: error.message };
-        }
-
-        if (attempt < DETAIL_MAX_ATTEMPTS) {
-            await sleep(250 + Math.floor(Math.random() * 350));
-            if (attempt >= 2) await session.rotate();
+            if (attempt < DETAIL_MAX_ATTEMPTS) {
+                await sleep(300 + Math.floor(Math.random() * 400));
+                if (attempt >= 2) await session.rotate();
+            }
         }
     }
 
-    log.warning(`Detail fetch failed for ${item.url}: ${JSON.stringify(lastFailure)}`);
+    log.warning(`Detail fetch failed for listing ${item.listing_id}: ${JSON.stringify(lastFailure)}`);
     return item;
 };
 
@@ -459,9 +477,9 @@ async function main() {
         for (let page = 1; page <= maxPages && totalSaved < maxResults; page++) {
             const remaining = maxResults - totalSaved;
             const activeRscUrl = buildRscUrl(normalizedStartUrl, page, rscToken);
-            log.info(`Fetching API page ${page}: ${activeRscUrl}`);
+            log.info(`Fetching API page ${page}`);
 
-            const fetched = await fetchPageWithRecovery({ url: activeRscUrl, session });
+            const fetched = await fetchPageWithRecovery({ url: activeRscUrl, session, context: `page ${page}` });
             if (!fetched) {
                 consecutiveBlockedPages += 1;
                 log.warning(`Page ${page} could not be fetched after ${PAGE_MAX_ATTEMPTS} attempts.`);
@@ -500,7 +518,12 @@ async function main() {
                 const enrichedItems = await mapWithConcurrency(
                     capped,
                     DETAIL_IMAGE_CONCURRENCY,
-                    (item) => fetchDetailImages({ item, rscToken, session }),
+                    (item) => fetchDetailImages({
+                        item,
+                        rscToken,
+                        session,
+                        startJitterMs: Math.floor(Math.random() * DETAIL_STAGGER_MAX_MS),
+                    }),
                 );
                 outputItems.push(...enrichedItems);
                 log.info(`Fetched detail galleries for ${outputItems.length} listings in ${Date.now() - detailStart} ms.`);
