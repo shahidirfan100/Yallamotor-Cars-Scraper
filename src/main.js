@@ -1,6 +1,7 @@
 import { Actor, log } from 'apify';
 import { Dataset } from 'crawlee';
-import { gotScraping } from 'got-scraping';
+import { Impit } from 'impit';
+import { CookieJar } from 'tough-cookie';
 import * as cheerio from 'cheerio';
 
 await Actor.init();
@@ -9,12 +10,11 @@ const BASE_URL = 'https://uae.yallamotor.com';
 const DEFAULT_START_URL = `${BASE_URL}/used-cars`;
 const RSC_TOKEN_FALLBACK = '17q52';
 const DETAIL_IMAGE_CONCURRENCY = 8;
+const PAGE_REQUEST_TIMEOUT_MS = 45000;
 const DETAIL_REQUEST_TIMEOUT_MS = 18000;
-const USER_AGENTS = [
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:147.0) Gecko/20100101 Firefox/147.0',
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 15.7; rv:147.0) Gecko/20100101 Firefox/147.0',
-    'Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0',
-];
+const PAGE_MAX_ATTEMPTS = 4;
+const DETAIL_MAX_ATTEMPTS = 2;
+const MAX_CONSECUTIVE_BLOCKED_PAGES = 3;
 
 const IMAGE_VARIANT_SCORE = [
     /webp_listing_main/i,
@@ -63,8 +63,6 @@ const stripEmptyValues = (input) => {
     if (typeof input === 'string' && input.trim() === '') return undefined;
     return input;
 };
-
-const randomUserAgent = () => USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
 
 const toNumber = (value) => {
     if (value === null || value === undefined) return undefined;
@@ -261,13 +259,17 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
     const seen = new Set();
 
     for (const entry of listElements) {
-        const listingUrl = toCanonicalListingUrl(entry?.url);
+        // Current structure: ListItem with nested Product/Car under `item`.
+        // Legacy structure: flat entry with url/name/image plus standalone Product blocks.
+        const product = (entry?.item && typeof entry.item === 'object')
+            ? entry.item
+            : (productById.get(extractListingId(toCanonicalListingUrl(entry?.url))) || {});
+        const listingUrl = toCanonicalListingUrl(product?.url || entry?.url);
         const listingId = extractListingId(listingUrl);
         if (!listingUrl || !listingId || seen.has(listingId)) continue;
         seen.add(listingId);
 
         const slugMeta = parseSlugMetadata(listingUrl);
-        const product = productById.get(listingId) || {};
         const additionalProperty = parseAdditionalProperty(product.additionalProperty);
 
         const bestImage = pickBestImage([entry?.image, product?.image]);
@@ -305,7 +307,7 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
             description: normalizeSpace(product?.description || ''),
             image_url: bestImage,
             images: bestImage ? [bestImage] : undefined,
-            source: 'uae.yallamotor.com',
+            source: new URL(sourceUrl).hostname,
             source_page: sourceUrl,
             scraped_at: new Date().toISOString(),
         });
@@ -316,52 +318,106 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
     return records;
 };
 
-const buildRequestOptions = (url, proxyUrl, options = {}) => ({
-    url,
-    proxyUrl,
-    headers: {
-        'user-agent': randomUserAgent(),
-        'accept': '*/*',
-        'accept-language': 'en-US,en;q=0.9',
-        'cache-control': 'no-cache',
-        'pragma': 'no-cache',
-        'referer': BASE_URL,
-        'x-requested-with': 'XMLHttpRequest',
-    },
-    timeout: { request: options.requestTimeoutMs || 45000 },
-    retry: { limit: Number.isInteger(options.retryLimit) ? options.retryLimit : 1 },
-    throwHttpErrors: false,
-});
+const isBlockedResponse = (res, body) => {
+    if (!res) return true;
+    if (res.status === 403 || res.status === 429 || res.status >= 500) return true;
+    const text = String(body || '');
+    if (res.status === 200 && text.length < 50000) return true;
+    return /Just a moment|_cf_chl_opt|Enable JavaScript and cookies/i.test(text);
+};
 
-const fetchDetailImages = async ({ item, rscToken, proxyConf }) => {
+const createSession = (proxyConf) => {
+    let clientPromise = null;
+    let proxySessionId = `yalla-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+
+    return {
+        getClient: async () => {
+            if (!clientPromise) {
+                clientPromise = (async () => {
+                    const proxyUrl = proxyConf ? await proxyConf.newUrl(proxySessionId) : undefined;
+                    return new Impit({
+                        browser: 'chrome',
+                        ignoreTlsErrors: true,
+                        cookieJar: new CookieJar(),
+                        timeout: PAGE_REQUEST_TIMEOUT_MS,
+                        headers: { referer: BASE_URL },
+                        ...(proxyUrl && { proxyUrl }),
+                    });
+                })();
+            }
+            return clientPromise;
+        },
+        rotate: async () => {
+            clientPromise = null;
+            proxySessionId = `yalla-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+        },
+    };
+};
+
+const fetchPageWithRecovery = async ({ url, session }) => {
+    let lastBlocked = null;
+
+    for (let attempt = 1; attempt <= PAGE_MAX_ATTEMPTS; attempt++) {
+        try {
+            const client = await session.getClient();
+            const res = await client.fetch(url);
+            const body = await res.text();
+
+            if (!isBlockedResponse(res, body)) {
+                return { res, body };
+            }
+
+            lastBlocked = { status: res.status, bodyLength: body.length };
+            log.warning(`Blocked response (status ${res.status}) for ${url}, attempt ${attempt}/${PAGE_MAX_ATTEMPTS}`);
+        } catch (error) {
+            lastBlocked = { error: error.message };
+            log.warning(`Request error for ${url}: ${error.message} (attempt ${attempt}/${PAGE_MAX_ATTEMPTS})`);
+        }
+
+        if (attempt < PAGE_MAX_ATTEMPTS) {
+            await sleep(700 * attempt + Math.floor(Math.random() * 900));
+            if (attempt >= 2) await session.rotate();
+        }
+    }
+
+    return null;
+};
+
+const fetchDetailImages = async ({ item, rscToken, session }) => {
     const detailUrl = new URL(item.url);
     detailUrl.searchParams.set('_rsc', rscToken);
 
-    let response;
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        const detailProxyUrl = proxyConf ? await proxyConf.newUrl() : undefined;
+    let lastFailure = null;
+
+    for (let attempt = 1; attempt <= DETAIL_MAX_ATTEMPTS; attempt++) {
         try {
-            response = await gotScraping(buildRequestOptions(detailUrl.href, detailProxyUrl, {
-                requestTimeoutMs: DETAIL_REQUEST_TIMEOUT_MS,
-                retryLimit: 0,
-            }));
-            if (response.statusCode < 400) break;
-        } catch {
-            // ignore and retry once
+            const client = await session.getClient();
+            const res = await client.fetch(detailUrl.href, { timeout: DETAIL_REQUEST_TIMEOUT_MS });
+            const body = await res.text();
+
+            if (!isBlockedResponse(res, body)) {
+                const detailImages = extractVehicleImagesFromPayload(body, item.listing_id);
+                if (!detailImages.length) return item;
+                return stripEmptyValues({
+                    ...item,
+                    image_url: detailImages[0],
+                    images: detailImages,
+                });
+            }
+
+            lastFailure = { status: res.status };
+        } catch (error) {
+            lastFailure = { error: error.message };
         }
-        if (attempt < 2) await sleep(250 + Math.floor(Math.random() * 350));
+
+        if (attempt < DETAIL_MAX_ATTEMPTS) {
+            await sleep(250 + Math.floor(Math.random() * 350));
+            if (attempt >= 2) await session.rotate();
+        }
     }
 
-    if (!response || response.statusCode >= 400) return item;
-
-    const detailImages = extractVehicleImagesFromPayload(response.body, item.listing_id);
-    if (!detailImages.length) return item;
-
-    return stripEmptyValues({
-        ...item,
-        image_url: detailImages[0],
-        images: detailImages,
-    });
+    log.warning(`Detail fetch failed for ${item.url}: ${JSON.stringify(lastFailure)}`);
+    return item;
 };
 
 async function main() {
@@ -380,12 +436,15 @@ async function main() {
         const normalizedStartUrl = toCanonicalListingUrl(startUrl) || DEFAULT_START_URL;
         const proxyConf = proxyConfiguration ? await Actor.createProxyConfiguration({ ...proxyConfiguration }) : undefined;
 
+        const session = createSession(proxyConf);
+
         let rscToken = RSC_TOKEN_FALLBACK;
-        const firstProxyUrl = proxyConf ? await proxyConf.newUrl() : undefined;
 
         try {
-            const probeResponse = await gotScraping(buildRequestOptions(normalizedStartUrl, firstProxyUrl));
-            const discoveredToken = extractRscToken(probeResponse.body);
+            const client = await session.getClient();
+            const probeResponse = await client.fetch(normalizedStartUrl);
+            const probeBody = await probeResponse.text();
+            const discoveredToken = extractRscToken(probeBody);
             if (discoveredToken) rscToken = discoveredToken;
         } catch (error) {
             log.warning(`Could not auto-discover RSC token, using fallback token. Reason: ${error.message}`);
@@ -395,56 +454,26 @@ async function main() {
 
         const seenListingIds = new Set();
         let totalSaved = 0;
+        let consecutiveBlockedPages = 0;
 
         for (let page = 1; page <= maxPages && totalSaved < maxResults; page++) {
             const remaining = maxResults - totalSaved;
-            let response;
-            let activeRscUrl = buildRscUrl(normalizedStartUrl, page, rscToken);
+            const activeRscUrl = buildRscUrl(normalizedStartUrl, page, rscToken);
             log.info(`Fetching API page ${page}: ${activeRscUrl}`);
 
-            for (let attempt = 1; attempt <= 3; attempt++) {
-                const pageProxyUrl = proxyConf ? await proxyConf.newUrl() : undefined;
-
-                try {
-                    response = await gotScraping(buildRequestOptions(activeRscUrl, pageProxyUrl));
-                } catch (error) {
-                    log.warning(`Page ${page} request attempt ${attempt} failed: ${error.message}`);
-                    if (attempt < 3) await sleep(700 + Math.floor(Math.random() * 900));
-                    continue;
+            const fetched = await fetchPageWithRecovery({ url: activeRscUrl, session });
+            if (!fetched) {
+                consecutiveBlockedPages += 1;
+                log.warning(`Page ${page} could not be fetched after ${PAGE_MAX_ATTEMPTS} attempts.`);
+                if (consecutiveBlockedPages >= MAX_CONSECUTIVE_BLOCKED_PAGES) {
+                    log.warning(`Stopping after ${consecutiveBlockedPages} consecutive blocked pages.`);
+                    break;
                 }
-
-                if (response.statusCode < 400) break;
-                log.warning(`API page ${page} attempt ${attempt} returned status ${response.statusCode}`);
-
-                // 403 often clears after a short retry with fresh headers/proxy.
-                if (response.statusCode === 403 && attempt < 3) {
-                    if (attempt === 1) {
-                        const probeProxyUrl = proxyConf ? await proxyConf.newUrl() : undefined;
-                        try {
-                            const probe = await gotScraping(buildRequestOptions(normalizedStartUrl, probeProxyUrl));
-                            const refreshedToken = extractRscToken(probe.body);
-                            if (refreshedToken && refreshedToken !== rscToken) {
-                                rscToken = refreshedToken;
-                                activeRscUrl = buildRscUrl(normalizedStartUrl, page, rscToken);
-                                log.info(`Refreshed RSC token to ${rscToken} after 403`);
-                            }
-                        } catch {
-                            // Keep current token and continue retries.
-                        }
-                    }
-
-                    await sleep(700 + Math.floor(Math.random() * 900));
-                    continue;
-                }
-
-                break;
-            }
-
-            if (!response || response.statusCode >= 400) {
                 continue;
             }
+            consecutiveBlockedPages = 0;
 
-            const extracted = extractListingsFromJsonLd(response.body, activeRscUrl);
+            const extracted = extractListingsFromJsonLd(fetched.body, activeRscUrl);
             if (!extracted.length) {
                 log.info(`No listings found on page ${page}. Stopping.`);
                 break;
@@ -471,7 +500,7 @@ async function main() {
                 const enrichedItems = await mapWithConcurrency(
                     capped,
                     DETAIL_IMAGE_CONCURRENCY,
-                    (item) => fetchDetailImages({ item, rscToken, proxyConf }),
+                    (item) => fetchDetailImages({ item, rscToken, session }),
                 );
                 outputItems.push(...enrichedItems);
                 log.info(`Fetched detail galleries for ${outputItems.length} listings in ${Date.now() - detailStart} ms.`);
