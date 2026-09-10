@@ -7,8 +7,8 @@
     "apify": "^3.7.2",
     "cheerio": "^1.2.0",
     "crawlee": "^3.18.1",
-    "impit": "^0.14.3",
-    "tough-cookie": "^6.0.1"
+    "impit": "^0.14.5",
+    "tough-cookie": "^6.0.2"
   },
   "scripts": {
     "start": "node src/main.js",
