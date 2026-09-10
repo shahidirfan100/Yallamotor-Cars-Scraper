@@ -1,8 +1,8 @@
 import { Actor, log } from 'apify';
+import * as cheerio from 'cheerio';
 import { Dataset } from 'crawlee';
 import { Impit } from 'impit';
 import { CookieJar } from 'tough-cookie';
-import * as cheerio from 'cheerio';
 
 await Actor.init();
 
@@ -28,7 +28,9 @@ const IMAGE_VARIANT_SCORE = [
 ];
 
 const normalizeSpace = (value) => String(value || '').replace(/\s+/g, ' ').trim();
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((resolve) => {
+    setTimeout(resolve, ms);
+});
 const mapWithConcurrency = async (items, concurrency, mapper) => {
     const normalizedConcurrency = Math.max(1, Math.min(concurrency, items.length || 1));
     const output = new Array(items.length);
@@ -330,7 +332,7 @@ const isBlockedResponse = (res, body) => {
 
 const createSession = (proxyConf) => {
     let clientPromise = null;
-    let proxySessionId = `yalla-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+    let proxySessionId = `yalla_${Date.now()}_${Math.floor(Math.random() * 1e9)}`;
 
     return {
         getClient: async () => {
@@ -351,13 +353,12 @@ const createSession = (proxyConf) => {
         },
         rotate: async () => {
             clientPromise = null;
-            proxySessionId = `yalla-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+            proxySessionId = `yalla_${Date.now()}_${Math.floor(Math.random() * 1e9)}`;
         },
     };
 };
 
 const fetchPageWithRecovery = async ({ url, session, context }) => {
-    let lastBlocked = null;
 
     for (let attempt = 1; attempt <= PAGE_MAX_ATTEMPTS; attempt++) {
         try {
@@ -369,10 +370,8 @@ const fetchPageWithRecovery = async ({ url, session, context }) => {
                 return { res, body };
             }
 
-            lastBlocked = { status: res.status, bodyLength: body.length };
             log.warning(`Blocked response (status ${res.status}) for ${context}, attempt ${attempt}/${PAGE_MAX_ATTEMPTS}`);
         } catch (error) {
-            lastBlocked = { error: error.message };
             log.warning(`Request error for ${context}: ${error.message} (attempt ${attempt}/${PAGE_MAX_ATTEMPTS})`);
         }
 
