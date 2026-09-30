@@ -1,6 +1,6 @@
 ## What does YallaMotor Used Cars Scraper do?
 
-YallaMotor Used Cars Scraper collects used car listings from YallaMotor, the leading vehicle marketplace in the UAE and Egypt. Provide the default used cars page or a filtered listing URL, choose how many listings you need, and receive structured records with price, mileage, specs, seller details, images, and the direct listing URL. It is built for price monitoring, inventory analysis, market research, lead generation, and automotive reporting workflows.
+YallaMotor Used Cars Scraper collects used car listings from YallaMotor, the leading vehicle marketplace in the UAE and Egypt. Provide the default used cars page or a filtered listing URL, choose how many listings you need, and receive structured records with price, mileage, specs, seller details, vehicle images, and the direct listing URL. It is built for price monitoring, inventory analysis, market research, lead generation, and automotive reporting workflows.
 
 The Actor works with both `uae.yallamotor.com` and `egypt.yallamotor.com`. Each dataset item is cleaned before saving: empty fields are removed and duplicate listings are dropped, so the output is ready for spreadsheets, dashboards, and downstream applications without extra cleanup.
 
@@ -8,7 +8,9 @@ The Actor works with both `uae.yallamotor.com` and `egypt.yallamotor.com`. Each 
 
 - **Structured vehicle datasets** - Replace manual copy-paste with consistent listing records that can be searched, compared, and exported.
 - **Price and market monitoring** - Run the same search again to compare asking prices, mileage, cities, and inventory over time.
-- **Full listing details** - Optionally open each listing page to collect rich fields such as regional specs, drive type, color, doors, and seller type.
+- **Rich listing fields** - Every record includes regional specs, drive type, color, doors, seller type, and other details published on the listing page.
+- **Fast extraction** - Listings are read directly from the search results pages, so runs finish quickly even at large result counts.
+- **Residential proxy by default** - Runs use Apify residential proxy out of the box for stable access, with no setup required.
 - **Clean output** - Empty and duplicate values are removed automatically, so the dataset stays production-ready.
 - **Automation-ready** - Schedule recurring runs, connect webhooks, or retrieve results through the Apify API.
 - **Easy to run** - The Actor runs from Apify Console with form-based inputs and needs no coding.
@@ -30,7 +32,11 @@ Each listing can include the following fields when YallaMotor publishes that inf
 | `drive_type` | Drive configuration such as Front, Rear, or All wheel drive |
 | `make` and `model` | Vehicle manufacturer and model name |
 | `regional_specs` | Regional specification label when available |
-| `images` | Vehicle photo gallery when detail collection is enabled |
+| `price_rating` | Deal rating label such as Fair Deal or Good Deal when shown |
+| `photos_count` | Number of photos published for the listing |
+| `featured` and `certified` | Listing badges when present |
+| `image_url` | Primary vehicle image URL |
+| `images` | Vehicle image URLs collected from the listing page |
 | `url` | Direct YallaMotor listing URL |
 | `scraped_at` | ISO timestamp showing when the record was collected |
 
@@ -39,9 +45,8 @@ Each listing can include the following fields when YallaMotor publishes that inf
 1. Open YallaMotor Used Cars Scraper in Apify Console.
 2. Use the default used cars page, or open YallaMotor, apply filters (city, make, model, price, year), and copy the resulting public URL into `startUrl`.
 3. Set `results_wanted` for the number of listings you want and `max_pages` as a safety cap.
-4. Leave `collectDetails` enabled to also open each listing page for rich details and images.
-5. Run the Actor and review the dataset preview.
-6. Download the results as JSON, CSV, Excel, or XML, or connect the dataset to your workflow.
+4. Run the Actor and review the dataset preview.
+5. Download the results as JSON, CSV, Excel, or XML, or connect the dataset to your workflow.
 
 For a quick test, use a limit of 20 listings. Once the dataset has the vehicles and fields you expect, increase the limit or schedule a repeat run for monitoring.
 
@@ -50,10 +55,9 @@ For a quick test, use a limit of 20 listings. Once the dataset has the vehicles 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `startUrl` | String | No | `https://uae.yallamotor.com/used-cars` | Starting listing page URL. Use the default used cars page or any filtered used-cars URL. |
-| `collectDetails` | Boolean | No | `false` | When enabled, the Actor opens each listing page to collect rich fields such as price, mileage, specs, and images. |
 | `results_wanted` | Integer | No | `20` | Maximum number of listings to save. Minimum value is `1`. |
 | `max_pages` | Integer | No | `10` | Safety cap for how many listing pages to scan. Minimum value is `1`. |
-| `proxyConfiguration` | Object | No | `{"useApifyProxy": false}` | Optional proxy settings for runs that need additional stability. |
+| `proxyConfiguration` | Object | No | `{"useApifyProxy": true, "apifyProxyGroups": ["RESIDENTIAL"]}` | Proxy settings. Apify residential proxy is used by default for stable access. |
 
 ## Output Data
 
@@ -64,6 +68,10 @@ For a quick test, use a limit of 20 listings. Once the dataset has the vehicles 
 | `url` | String | Direct listing URL |
 | `price_aed` | Number | Numeric price in AED |
 | `price_text` | String | Human-readable price text |
+| `currency` | String | Price currency code such as AED |
+| `price_rating` | String | Deal rating label when shown |
+| `price_valid_until` | String | Price validity date when published |
+| `availability` | String | Availability status such as InStock |
 | `year` | Number | Model year |
 | `mileage_km` | Number | Mileage in kilometers |
 | `city` | String | Listing city |
@@ -78,11 +86,14 @@ For a quick test, use a limit of 20 listings. Once the dataset has the vehicles 
 | `condition` | String | Listing condition text |
 | `seller_type` | String | Seller type when available |
 | `certified` | String | Certification flag when available |
+| `featured` | Boolean | Whether the listing is featured |
+| `photos_count` | Number | Number of photos published for the listing |
 | `make` | String | Vehicle make |
 | `model` | String | Vehicle model |
-| `description` | String | Vehicle description when available |
+| `description` | String | Vehicle description |
+| `seller_description` | String | Seller description snippet from the listing card |
 | `image_url` | String | Primary vehicle image URL |
-| `images` | Array | Vehicle photo gallery when detail collection is enabled |
+| `images` | Array | Vehicle image URLs collected from the listing page |
 | `source` | String | Source domain such as `uae.yallamotor.com` |
 | `source_page` | String | Listing page used for extraction |
 | `scraped_at` | String | ISO timestamp of extraction |
@@ -97,8 +108,7 @@ Collect the first 20 listings from the default YallaMotor UAE used cars page:
 {
   "startUrl": "https://uae.yallamotor.com/used-cars",
   "results_wanted": 20,
-  "max_pages": 3,
-  "collectDetails": true
+  "max_pages": 3
 }
 ```
 
@@ -110,38 +120,19 @@ Collect a larger snapshot from a city or filter page by copying the public URL a
 {
   "startUrl": "https://uae.yallamotor.com/used-cars/ct_dubai",
   "results_wanted": 50,
-  "max_pages": 8,
-  "collectDetails": true
+  "max_pages": 8
 }
 ```
 
-### Larger run with proxy
+### Larger run
 
-For bigger or recurring collections, enable Apify Proxy for more stable runs:
+Collect a larger volume. Apify residential proxy is used by default for stable access:
 
 ```json
 {
   "startUrl": "https://uae.yallamotor.com/used-cars",
-  "results_wanted": 200,
-  "max_pages": 10,
-  "collectDetails": true,
-  "proxyConfiguration": {
-    "useApifyProxy": true,
-    "apifyProxyGroups": ["RESIDENTIAL"]
-  }
-}
-```
-
-### Faster listing-only run
-
-When you only need listing URLs and core fields, disable detail collection for a faster run:
-
-```json
-{
-  "startUrl": "https://uae.yallamotor.com/used-cars",
-  "results_wanted": 100,
-  "max_pages": 10,
-  "collectDetails": false
+  "results_wanted": 500,
+  "max_pages": 25
 }
 ```
 
@@ -179,7 +170,8 @@ When you only need listing URLs and core fields, disable detail collection for a
 
 - **Start with small runs** - Test with `results_wanted: 20` and `max_pages: 2-3` first, then increase the limits after checking the output shape.
 - **Use filtered URLs** - For focused collections, apply filters on YallaMotor first, then copy the full public used-cars URL into `startUrl`.
-- **Keep `collectDetails` on for rich data** - Detail collection adds price history context, regional specs, seller type, and photo galleries. Turn it off only when you need fast listing-level output.
+- **Keep runs efficient** - Listings are read straight from search result pages, so you can raise `results_wanted` and `max_pages` without a large slowdown.
+- **About vehicle images** - Each record includes the image URLs published on the listing page (a primary image per listing). Multi-photo galleries that appear only on individual listing pages are not collected, which keeps runs fast.
 - **Expect optional fields** - YallaMotor listings do not all publish the same details. A missing field means the source listing did not provide that value.
 - **Schedule recurring runs** - Save a stable URL and schedule the Actor to create regular inventory and price snapshots.
 - **Report source changes** - Public listing pages can change. If a saved run stops returning expected fields, report the issue through the Actor's Issues tab with the affected public URL.
@@ -194,6 +186,10 @@ When you only need listing URLs and core fields, disable detail collection for a
 - **CSV, Excel, JSON, and XML** - Download the dataset in a format suitable for analysis, reporting, or data exchange.
 
 ## Frequently Asked Questions
+
+### What happens if YallaMotor blocks a run?
+
+The Actor automatically recovers from temporary blocks and rotates its request identity. Apify residential proxy is enabled by default for stable access. If a listing page remains inaccessible, the run fails with an explanatory log instead of reporting a successful empty dataset, and listings saved before the failure remain in the dataset. Residential proxy traffic may incur additional charges.
 
 ### Can I export YallaMotor data to CSV or Excel?
 

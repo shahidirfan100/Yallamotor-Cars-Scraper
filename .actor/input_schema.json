@@ -9,12 +9,13 @@
       "type": "string",
       "description": "Starting listing page URL. You can use the default /used-cars page or any filtered used-cars URL.",
       "editor": "textfield",
+      "default": "https://uae.yallamotor.com/used-cars",
       "prefill": "https://uae.yallamotor.com/used-cars"
     },
     "collectDetails": {
       "title": "Collect listing details",
       "type": "boolean",
-      "description": "If enabled, the actor opens each listing page and extracts rich fields such as price, mileage, specs, and images.",
+      "description": "Deprecated and ignored. Listing records already include all available fields; the Actor no longer visits detail pages.",
       "editor": "checkbox",
       "default": false
     },
@@ -24,7 +25,6 @@
       "description": "Maximum number of listings to save.",
       "minimum": 1,
       "default": 20,
-      "prefill": 20,
       "editor": "number"
     },
     "max_pages": {
@@ -33,16 +33,16 @@
       "description": "Safety cap for how many listing pages to scan.",
       "minimum": 1,
       "default": 10,
-      "prefill": 3,
       "editor": "number"
     },
     "proxyConfiguration": {
       "title": "Proxy configuration",
       "type": "object",
-      "description": "Use Apify Proxy for more reliable extraction in production.",
+      "description": "Residential Apify Proxy is used by default for reliable extraction. Switch to a different proxy configuration only if you need to.",
       "editor": "proxy",
       "default": {
-        "useApifyProxy": false
+        "useApifyProxy": true,
+        "apifyProxyGroups": ["RESIDENTIAL"]
       }
     }
   },

@@ -7,8 +7,7 @@
     "apify": "^3.7.2",
     "cheerio": "^1.2.0",
     "crawlee": "^3.18.1",
-    "impit": "^0.14.5",
-    "tough-cookie": "^6.0.2"
+    "impit": "^0.14.5"
   },
   "scripts": {
     "start": "node src/main.js",
@@ -16,7 +15,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint",
     "lint:fix": "eslint --fix",
-    "test": "echo \"Error: oops, the Actor has no tests yet, sad!\" && exit 1"
+    "test": "node --test main.test.js"
   },
   "author": "Shahid Irfan",
   "license": "ISC",

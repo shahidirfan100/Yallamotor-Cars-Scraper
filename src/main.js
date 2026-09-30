@@ -1,22 +1,19 @@
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
 import { Actor, log } from 'apify';
 import * as cheerio from 'cheerio';
 import { Dataset } from 'crawlee';
 import { Impit } from 'impit';
-import { CookieJar } from 'tough-cookie';
-
-await Actor.init();
 
 const BASE_URL = 'https://uae.yallamotor.com';
 const DEFAULT_START_URL = `${BASE_URL}/used-cars`;
-const RSC_TOKEN_FALLBACK = '17q52';
-const DETAIL_IMAGE_CONCURRENCY = 5;
-const PAGE_REQUEST_TIMEOUT_MS = 45000;
-const DETAIL_REQUEST_TIMEOUT_MS = 18000;
-const PAGE_MAX_ATTEMPTS = 4;
-const DETAIL_MAX_ATTEMPTS = 3;
-const MAX_CONSECUTIVE_BLOCKED_PAGES = 3;
-const DETAIL_STAGGER_MAX_MS = 600;
-const DETAIL_429_BACKOFF_MS = 1800;
+
+const IMPIT_BROWSERS = ['chrome', 'firefox', 'okhttp4', 'chrome151', 'firefox144'];
+const REQUEST_HEADERS = {
+    accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'accept-language': 'en-US,en;q=0.9',
+};
 
 const IMAGE_VARIANT_SCORE = [
     /webp_listing_main/i,
@@ -31,22 +28,6 @@ const normalizeSpace = (value) => String(value || '').replace(/\s+/g, ' ').trim(
 const sleep = (ms) => new Promise((resolve) => {
     setTimeout(resolve, ms);
 });
-const mapWithConcurrency = async (items, concurrency, mapper) => {
-    const normalizedConcurrency = Math.max(1, Math.min(concurrency, items.length || 1));
-    const output = new Array(items.length);
-    let index = 0;
-
-    const workers = Array.from({ length: normalizedConcurrency }, async () => {
-        while (true) {
-            const currentIndex = index++;
-            if (currentIndex >= items.length) break;
-            output[currentIndex] = await mapper(items[currentIndex], currentIndex);
-        }
-    });
-
-    await Promise.all(workers);
-    return output;
-};
 
 const stripEmptyValues = (input) => {
     if (Array.isArray(input)) {
@@ -116,17 +97,7 @@ const parseSlugMetadata = (cleanUrl) => {
     };
 };
 
-const buildRscUrl = (baseUrl, page, rscToken) => {
-    const nextUrl = new URL(baseUrl);
-    nextUrl.searchParams.set('page', String(page));
-    nextUrl.searchParams.set('_rsc', rscToken);
-    return nextUrl.href;
-};
 
-const extractRscToken = (htmlText) => {
-    const tokenMatch = String(htmlText).match(/[_?&]rsc=([a-z0-9]+)/i);
-    return tokenMatch ? tokenMatch[1] : undefined;
-};
 
 const safeJsonParse = (raw) => {
     try {
@@ -153,57 +124,11 @@ const getImageVariantScore = (url) => {
     return scoreIndex === -1 ? 999 : scoreIndex;
 };
 
-const pickBestImage = (imageCandidates) => {
-    const normalized = [...new Set(imageCandidates
-        .flatMap((entry) => (Array.isArray(entry) ? entry : [entry]))
-        .map((entry) => normalizeImageUrl(entry))
-        .filter(Boolean))];
-
-    if (!normalized.length) return undefined;
-
-    const scored = normalized.map((url) => {
-        const score = getImageVariantScore(url);
-        return { url, score };
-    });
-
-    scored.sort((a, b) => a.score - b.score || a.url.localeCompare(b.url));
-    return scored[0]?.url;
-};
-
-const imageNoisePattern = /(banner|coming_soon|placeholder|logo|ramadan|cars24|buy-car-better)/i;
-const imageIdPattern = /\/used_car\/(?:[^/]+\/)*?(\d{5,})\/pictures\/(\d{5,})\//i;
-
-const extractVehicleImagesFromPayload = (payload, targetListingId) => {
-    const matches = String(payload).match(/https?:\/\/ymimg1\.b8cdn\.com\/[^"'\s)]+/gi) || [];
-    const byPictureId = new Map();
-
-    for (const raw of matches) {
-        const normalized = normalizeImageUrl(raw);
-        if (!normalized) continue;
-        if (imageNoisePattern.test(normalized)) continue;
-
-        const parsed = normalized.match(imageIdPattern);
-        if (!parsed) continue;
-
-        const listingId = Number(parsed[1]);
-        const pictureId = parsed[2];
-        if (!Number.isFinite(listingId) || listingId !== targetListingId) continue;
-
-        if (!byPictureId.has(pictureId)) byPictureId.set(pictureId, []);
-        byPictureId.get(pictureId).push(normalized);
-    }
-
-    const gallery = [...byPictureId.entries()]
-        .sort((a, b) => Number(a[0]) - Number(b[0]))
-        .map(([, variants]) => {
-            const unique = [...new Set(variants)];
-            unique.sort((left, right) => getImageVariantScore(left) - getImageVariantScore(right) || left.localeCompare(right));
-            return unique[0];
-        })
-        .filter(Boolean);
-
-    return gallery;
-};
+const collectListingImages = (imageCandidates) => [...new Set(imageCandidates
+    .flatMap((entry) => (Array.isArray(entry) ? entry : [entry]))
+    .map((entry) => normalizeImageUrl(entry))
+    .filter(Boolean))]
+    .sort((a, b) => getImageVariantScore(a) - getImageVariantScore(b) || a.localeCompare(b));
 
 const parseAdditionalProperty = (properties) => {
     const result = {};
@@ -221,16 +146,50 @@ const parseAdditionalProperty = (properties) => {
     return result;
 };
 
-const parseJsonLdBlocks = (htmlText) => {
+const loadListingDom = (htmlText) => {
     const $ = cheerio.load(String(htmlText));
-    const blocks = [];
+    const jsonLdBlocks = [];
 
     $('script[type="application/ld+json"]').each((_, el) => {
         const parsed = safeJsonParse($(el).text().trim());
-        if (parsed && typeof parsed === 'object') blocks.push(parsed);
+        if (parsed && typeof parsed === 'object') jsonLdBlocks.push(parsed);
     });
 
-    return blocks;
+    return { $, jsonLdBlocks };
+};
+
+const parseListingCards = ($) => {
+    const byAdId = new Map();
+
+    $('[data-ad-id]').each((_, el) => {
+        const $card = $(el);
+        const adId = Number($card.attr('data-ad-id'));
+        if (!Number.isSafeInteger(adId)) return;
+
+        const badges = $card.find('[role="status"]')
+            .map((__, badge) => normalizeSpace($(badge).text()))
+            .get()
+            .filter(Boolean);
+        const photosLabel = $card.find('[aria-label$="images available"]').first().attr('aria-label') || '';
+        const ratingLabel = $card.find('[aria-label^="Deal Rating:"]').first().attr('aria-label') || '';
+
+        const specs = {};
+        $card.find('dl dt').each((__, dt) => {
+            const key = normalizeSpace($(dt).text()).toLowerCase().replace(/\s+/g, '_');
+            const value = normalizeSpace($(dt).next('dd').text());
+            if (key && value && !specs[key]) specs[key] = value;
+        });
+
+        byAdId.set(adId, {
+            badges,
+            photosCount: toNumber((photosLabel.match(/(\d+)/) || [])[1]),
+            priceRating: normalizeSpace(ratingLabel.replace(/^deal rating:\s*/i, '')) || undefined,
+            sellerDescription: normalizeSpace($card.find('p.line-clamp-2').first().text()) || undefined,
+            regionalSpecs: specs.regional_specs,
+        });
+    });
+
+    return byAdId;
 };
 
 const mapProductsByListingId = (jsonLdBlocks) => {
@@ -254,9 +213,10 @@ const mapProductsByListingId = (jsonLdBlocks) => {
 };
 
 const extractListingsFromJsonLd = (payload, sourceUrl) => {
-    const jsonLdBlocks = parseJsonLdBlocks(payload);
+    const { $, jsonLdBlocks } = loadListingDom(payload);
     const itemListBlock = jsonLdBlocks.find((block) => block?.['@type'] === 'ItemList');
     const productById = mapProductsByListingId(jsonLdBlocks);
+    const cardById = parseListingCards($);
     const listElements = Array.isArray(itemListBlock?.itemListElement) ? itemListBlock.itemListElement : [];
 
     const records = [];
@@ -275,8 +235,10 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
 
         const slugMeta = parseSlugMetadata(listingUrl);
         const additionalProperty = parseAdditionalProperty(product.additionalProperty);
+        const card = cardById.get(listingId) || {};
+        const badges = card.badges || [];
 
-        const bestImage = pickBestImage([entry?.image, product?.image]);
+        const listingImages = collectListingImages([entry?.image, product?.image]);
         const offers = product?.offers || {};
         const price = toNumber(offers.price);
         const city = normalizeSpace(
@@ -292,12 +254,16 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
             url: listingUrl,
             price_aed: price,
             price_text: price ? `AED ${price}` : undefined,
+            currency: normalizeSpace(offers.priceCurrency || '') || undefined,
+            price_rating: card.priceRating,
+            price_valid_until: normalizeSpace(offers.priceValidUntil || '') || undefined,
+            availability: normalizeSpace(offers.availability || '').replace(/^https?:\/\/schema\.org\//i, '') || undefined,
             year: toNumber(product?.vehicleModelDate || product?.modelDate || slugMeta.yearFromPath),
             mileage_km: toNumber(product?.mileageFromOdometer?.value),
             city: city || undefined,
             fuel_type: normalizeSpace(product?.fuelType || product?.vehicleEngine?.fuelType || ''),
             transmission: normalizeSpace(product?.vehicleTransmission || ''),
-            regional_specs: additionalProperty.regional_specs || additionalProperty.specs,
+            regional_specs: additionalProperty.regional_specs || additionalProperty.specs || card.regionalSpecs,
             body_style: normalizeSpace(product?.bodyType || ''),
             drive_type: normalizeSpace(product?.driveWheelConfiguration || ''),
             color: normalizeSpace(product?.color || ''),
@@ -305,12 +271,15 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
             number_of_cylinders: toNumber(product?.vehicleEngine?.engineDisplacement?.value),
             condition: normalizeSpace(product?.itemCondition || ''),
             seller_type: normalizeSpace(additionalProperty.seller_type || ''),
-            certified: normalizeSpace(additionalProperty.certified || ''),
+            certified: additionalProperty.certified || badges.find((badge) => /certified/i.test(badge)),
+            featured: badges.some((badge) => /featured/i.test(badge)) || undefined,
+            photos_count: card.photosCount,
             make: normalizeSpace(product?.brand?.name || ''),
             model: normalizeSpace(product?.model || ''),
             description: normalizeSpace(product?.description || ''),
-            image_url: bestImage,
-            images: bestImage ? [bestImage] : undefined,
+            seller_description: card.sellerDescription,
+            image_url: listingImages[0],
+            images: listingImages.length ? listingImages : undefined,
             source: new URL(sourceUrl).hostname,
             source_page: sourceUrl,
             scraped_at: new Date().toISOString(),
@@ -322,175 +291,165 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
     return records;
 };
 
-const isBlockedResponse = (res, body) => {
-    if (!res) return true;
-    if (res.status === 403 || res.status === 429 || res.status >= 500) return true;
-    const text = String(body || '');
-    if (res.status === 200 && text.length < 50000) return true;
-    return /Just a moment|_cf_chl_opt|Enable JavaScript and cookies/i.test(text);
+const REQUEST_TIMEOUT_MS = 30000;
+const MAX_ATTEMPTS = 4;
+
+const isChallenge = (body) => /<title[^>]*>\s*Just a moment|_cf_chl_opt|Enable JavaScript and cookies/i.test(String(body));
+const isTemporaryStatus = (status) => status === 429 || status >= 500;
+
+const retryDelay = (retryAfter, attempt, now = Date.now()) => {
+    const seconds = Number(retryAfter);
+    const date = Date.parse(retryAfter);
+    let requested = Number.isFinite(date) ? date - now : 0;
+    if (retryAfter && Number.isFinite(seconds)) requested = seconds * 1000;
+    return Math.min(10000, Math.max(0, requested) || 700 * (2 ** (attempt - 1)) + Math.floor(Math.random() * 500));
 };
 
-const createSession = (proxyConf) => {
-    let clientPromise = null;
-    let proxySessionId = `yalla_${Date.now()}_${Math.floor(Math.random() * 1e9)}`;
+const normalizeStartUrl = (value) => {
+    if (typeof value !== 'string' || !value.trim()) throw new Error('startUrl must be a non-empty YallaMotor used-cars URL.');
+    const url = new URL(value.trim());
+    if (!['https:', 'http:'].includes(url.protocol)
+        || !['uae.yallamotor.com', 'egypt.yallamotor.com'].includes(url.hostname)
+        || !/^\/used-cars(?:\/|$)/.test(url.pathname)
+        || url.username || url.password) {
+        throw new Error('startUrl must be a public UAE or Egypt YallaMotor used-cars URL.');
+    }
+    url.hash = '';
+    url.searchParams.delete('_rsc');
+    return url.href;
+};
+
+const positiveInteger = (value, name) => {
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} must be a positive integer.`);
+    return value;
+};
+
+const buildPageUrl = (startUrl, page) => {
+    const url = new URL(startUrl);
+    url.searchParams.set('page', String(page));
+    return url.href;
+};
+
+const createImpitClient = ({ browser, proxyUrl }) => new Impit({
+    browser,
+    http3: false,
+    ...(proxyUrl ? { proxyUrl } : {}),
+});
+
+const createSession = (proxyConf, clientFactory = createImpitClient) => {
+    let browserIndex = 0;
+    let sessionId = `yalla_${randomUUID().replaceAll('-', '')}`;
+    let client;
+    const usesUnblocker = proxyConf?.groups?.some((group) => group.toUpperCase() === 'UNBLOCKER');
+    let proxyUrlPromise;
+    const getProxyUrl = () => {
+        proxyUrlPromise ??= Promise.resolve()
+            .then(() => (proxyConf ? proxyConf.newUrl(usesUnblocker ? undefined : sessionId) : undefined))
+            .catch((error) => {
+                proxyUrlPromise = undefined;
+                throw error;
+            });
+        return proxyUrlPromise;
+    };
+    const getClient = async () => {
+        if (!client) {
+            const proxyUrl = await getProxyUrl();
+            client = clientFactory({ browser: IMPIT_BROWSERS[browserIndex], proxyUrl });
+        }
+        return client;
+    };
 
     return {
-        getClient: async () => {
-            if (!clientPromise) {
-                clientPromise = (async () => {
-                    const proxyUrl = proxyConf ? await proxyConf.newUrl(proxySessionId) : undefined;
-                    return new Impit({
-                        browser: 'chrome',
-                        ignoreTlsErrors: true,
-                        cookieJar: new CookieJar(),
-                        timeout: PAGE_REQUEST_TIMEOUT_MS,
-                        headers: { referer: BASE_URL },
-                        ...(proxyUrl && { proxyUrl }),
-                    });
-                })();
+        async fetch(url, timeout = REQUEST_TIMEOUT_MS) {
+            const activeClient = await getClient();
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeout);
+            try {
+                const res = await activeClient.fetch(url, { headers: REQUEST_HEADERS, signal: controller.signal });
+                const body = await res.text();
+                return { res: { status: res.status, headers: res.headers }, body };
+            } finally {
+                clearTimeout(timer);
             }
-            return clientPromise;
         },
-        rotate: async () => {
-            clientPromise = null;
-            proxySessionId = `yalla_${Date.now()}_${Math.floor(Math.random() * 1e9)}`;
+        async rotate() {
+            client = undefined;
+            proxyUrlPromise = undefined;
+            sessionId = `yalla_${randomUUID().replaceAll('-', '')}`;
+            browserIndex = (browserIndex + 1) % IMPIT_BROWSERS.length;
+        },
+        async close() {
+            client = undefined;
         },
     };
 };
 
-const fetchPageWithRecovery = async ({ url, session, context }) => {
-
-    for (let attempt = 1; attempt <= PAGE_MAX_ATTEMPTS; attempt++) {
+const fetchWithRecovery = async ({ url, session, context, timeout = REQUEST_TIMEOUT_MS, attempts = MAX_ATTEMPTS }) => {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        let result;
         try {
-            const client = await session.getClient();
-            const res = await client.fetch(url);
-            const body = await res.text();
-
-            if (!isBlockedResponse(res, body)) {
-                return { res, body };
-            }
-
-            log.warning(`Blocked response (status ${res.status}) for ${context}, attempt ${attempt}/${PAGE_MAX_ATTEMPTS}`);
+            result = await session.fetch(url, timeout);
         } catch (error) {
-            log.warning(`Request error for ${context}: ${error.message} (attempt ${attempt}/${PAGE_MAX_ATTEMPTS})`);
+            if (attempt === attempts) throw new Error(`Request failed for ${context} after ${attempt} attempts.`, { cause: error });
+            log.warning(`${context}: request failed, retrying (${attempt}/${attempts}).`);
+            await session.rotate?.();
+            await sleep(retryDelay(null, attempt));
+            continue;
         }
-
-        if (attempt < PAGE_MAX_ATTEMPTS) {
-            await sleep(700 * attempt + Math.floor(Math.random() * 900));
-            if (attempt >= 2) await session.rotate();
+        const { res, body } = result;
+        if (res.status >= 200 && res.status < 300 && !isChallenge(body)) return result;
+        const blocked = isChallenge(body) || res.status === 403 || res.status === 429;
+        if (blocked && attempt < attempts) {
+            log.warning(`${context}: blocked (HTTP ${res.status}), retrying (${attempt}/${attempts}).`);
+            await session.rotate?.();
+            const backoff = 1500 * attempt + Math.floor(Math.random() * 800);
+            await sleep(Math.max(retryDelay(res.headers?.get('retry-after'), attempt), backoff));
+            continue;
         }
+        if (!isTemporaryStatus(res.status) || attempt === attempts) {
+            throw new Error(`Could not fetch ${context}: HTTP ${res.status}${isChallenge(body) ? ' (challenge page)' : ''}. Check proxy access and source availability.`);
+        }
+        log.warning(`${context}: HTTP ${res.status}, retrying (${attempt}/${attempts}).`);
+        await sleep(retryDelay(res.headers?.get('retry-after'), attempt));
     }
-
-    return null;
-};
-
-const fetchDetailImages = async ({ item, rscToken, session, startJitterMs = 0 }) => {
-    if (startJitterMs) await sleep(startJitterMs);
-
-    const detailUrl = new URL(item.url);
-    detailUrl.searchParams.set('_rsc', rscToken);
-
-    let lastFailure = null;
-
-    for (let attempt = 1; attempt <= DETAIL_MAX_ATTEMPTS; attempt++) {
-        try {
-            const client = await session.getClient();
-            const res = await client.fetch(detailUrl.href, { timeout: DETAIL_REQUEST_TIMEOUT_MS });
-            const body = await res.text();
-
-            if (!isBlockedResponse(res, body)) {
-                const detailImages = extractVehicleImagesFromPayload(body, item.listing_id);
-                if (!detailImages.length) return item;
-                return stripEmptyValues({
-                    ...item,
-                    image_url: detailImages[0],
-                    images: detailImages,
-                });
-            }
-
-            lastFailure = { status: res.status };
-            const isRateLimited = res.status === 429;
-
-            if (attempt < DETAIL_MAX_ATTEMPTS) {
-                if (isRateLimited) {
-                    // IP-level rate limit: wait it out rather than rotating (rotation does not change the IP without a proxy).
-                    const retryAfterSeconds = Number(res.headers.get('retry-after'));
-                    const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
-                        ? retryAfterSeconds * 1000
-                        : 0;
-                    await sleep(Math.min(3000, Math.max(DETAIL_429_BACKOFF_MS, retryAfterMs)) + Math.floor(Math.random() * 800));
-                } else {
-                    await sleep(300 + Math.floor(Math.random() * 400));
-                    if (attempt >= 2) await session.rotate();
-                }
-            }
-        } catch (error) {
-            lastFailure = { error: error.message };
-            if (attempt < DETAIL_MAX_ATTEMPTS) {
-                await sleep(300 + Math.floor(Math.random() * 400));
-                if (attempt >= 2) await session.rotate();
-            }
-        }
-    }
-
-    log.warning(`Detail fetch failed for listing ${item.listing_id}: ${JSON.stringify(lastFailure)}`);
-    return item;
+    throw new Error(`Could not fetch ${context}.`);
 };
 
 async function main() {
+    let session;
     try {
         const input = (await Actor.getInput()) || {};
         const {
             startUrl = DEFAULT_START_URL,
             results_wanted = 20,
             max_pages = 10,
-            collectDetails = true,
             proxyConfiguration,
         } = input;
 
-        const maxResults = Number.isFinite(+results_wanted) ? Math.max(1, +results_wanted) : 20;
-        const maxPages = Number.isFinite(+max_pages) ? Math.max(1, +max_pages) : 10;
-        const normalizedStartUrl = toCanonicalListingUrl(startUrl) || DEFAULT_START_URL;
+        const maxResults = positiveInteger(results_wanted, 'results_wanted');
+        const maxPages = positiveInteger(max_pages, 'max_pages');
+        const normalizedStartUrl = normalizeStartUrl(startUrl);
         const proxyConf = proxyConfiguration ? await Actor.createProxyConfiguration({ ...proxyConfiguration }) : undefined;
 
-        const session = createSession(proxyConf);
-
-        let rscToken = RSC_TOKEN_FALLBACK;
-
-        try {
-            const client = await session.getClient();
-            const probeResponse = await client.fetch(normalizedStartUrl);
-            const probeBody = await probeResponse.text();
-            const discoveredToken = extractRscToken(probeBody);
-            if (discoveredToken) rscToken = discoveredToken;
-        } catch (error) {
-            log.warning(`Could not auto-discover RSC token, using fallback token. Reason: ${error.message}`);
-        }
-
-        log.info(`Using RSC token: ${rscToken}`);
+        session = createSession(proxyConf);
 
         const seenListingIds = new Set();
         let totalSaved = 0;
-        let consecutiveBlockedPages = 0;
 
         for (let page = 1; page <= maxPages && totalSaved < maxResults; page++) {
             const remaining = maxResults - totalSaved;
-            const activeRscUrl = buildRscUrl(normalizedStartUrl, page, rscToken);
-            log.info(`Fetching API page ${page}`);
+            const pageUrl = buildPageUrl(normalizedStartUrl, page);
+            log.info(`Fetching listing page ${page}`);
 
-            const fetched = await fetchPageWithRecovery({ url: activeRscUrl, session, context: `page ${page}` });
-            if (!fetched) {
-                consecutiveBlockedPages += 1;
-                log.warning(`Page ${page} could not be fetched after ${PAGE_MAX_ATTEMPTS} attempts.`);
-                if (consecutiveBlockedPages >= MAX_CONSECUTIVE_BLOCKED_PAGES) {
-                    log.warning(`Stopping after ${consecutiveBlockedPages} consecutive blocked pages.`);
-                    break;
-                }
-                continue;
+            const fetched = await fetchWithRecovery({ url: pageUrl, session, context: `page ${page}` });
+            const itemList = loadListingDom(fetched.body).jsonLdBlocks.find((block) => block?.['@type'] === 'ItemList');
+            if (!Array.isArray(itemList?.itemListElement)) {
+                throw new Error(`Page ${page} is missing the expected ItemList data; refusing to treat it as an empty search.`);
             }
-            consecutiveBlockedPages = 0;
-
-            const extracted = extractListingsFromJsonLd(fetched.body, activeRscUrl);
+            const extracted = extractListingsFromJsonLd(fetched.body, pageUrl);
+            if (itemList.itemListElement.length && !extracted.length) {
+                throw new Error(`Page ${page} contains listing data, but no valid listings could be parsed.`);
+            }
             if (!extracted.length) {
                 log.info(`No listings found on page ${page}. Stopping.`);
                 break;
@@ -510,26 +469,7 @@ async function main() {
                 continue;
             }
 
-            const outputItems = [];
-            if (collectDetails) {
-                const detailStart = Date.now();
-                const capped = unique.slice(0, remaining);
-                const enrichedItems = await mapWithConcurrency(
-                    capped,
-                    DETAIL_IMAGE_CONCURRENCY,
-                    (item) => fetchDetailImages({
-                        item,
-                        rscToken,
-                        session,
-                        startJitterMs: Math.floor(Math.random() * DETAIL_STAGGER_MAX_MS),
-                    }),
-                );
-                outputItems.push(...enrichedItems);
-                log.info(`Fetched detail galleries for ${outputItems.length} listings in ${Date.now() - detailStart} ms.`);
-            } else {
-                outputItems.push(...unique);
-            }
-
+            const outputItems = unique;
             await Dataset.pushData(outputItems);
             totalSaved += outputItems.length;
             log.info(`Saved ${outputItems.length} records from page ${page}. Total: ${totalSaved}/${maxResults}`);
@@ -537,11 +477,19 @@ async function main() {
 
         log.info(`Extraction complete. Total saved listings: ${totalSaved}`);
     } finally {
-        await Actor.exit();
+        await session?.close();
     }
 }
 
-main().catch((error) => {
-    log.exception(error, 'Actor failed');
-    process.exit(1);
-});
+export { buildPageUrl, createSession, extractListingsFromJsonLd, fetchWithRecovery, isChallenge, normalizeStartUrl, positiveInteger, retryDelay };
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    try {
+        await Actor.init();
+        await main();
+        await Actor.exit();
+    } catch (error) {
+        log.exception(error, 'Actor failed');
+        await Actor.exit({ exitCode: 1 });
+    }
+}
