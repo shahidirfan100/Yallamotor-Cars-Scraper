@@ -1,51 +1,51 @@
 {
-  "title": "YallaMotor Used Cars Scraper",
-  "description": "Scrape used car listings from YallaMotor UAE. The actor paginates listing pages and optionally opens each listing page for full car details.",
-  "type": "object",
-  "schemaVersion": 1,
-  "properties": {
-    "startUrl": {
-      "title": "Start URL",
-      "type": "string",
-      "description": "Starting listing page URL. You can use the default /used-cars page or any filtered used-cars URL.",
-      "editor": "textfield",
-      "default": "https://uae.yallamotor.com/used-cars",
-      "prefill": "https://uae.yallamotor.com/used-cars"
+    "title": "YallaMotor Used Cars Scraper",
+    "description": "Collect used car listings from YallaMotor marketplaces in the UAE, Egypt, Saudi Arabia, Qatar, Kuwait, Oman, and Bahrain. Paginate listing pages, keep the core fields, and optionally open each listing for full specifications and the photo gallery.",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {
+        "startUrl": {
+            "title": "Start URL",
+            "type": "string",
+            "description": "A public YallaMotor used-cars URL. Use the default page or any filtered page for a country, city, make, model, body style, or price range.",
+            "editor": "textfield",
+            "default": "https://uae.yallamotor.com/used-cars",
+            "prefill": "https://uae.yallamotor.com/used-cars"
+        },
+        "collectDetails": {
+            "title": "Collect full listing details",
+            "type": "boolean",
+            "description": "Open each listing to add accurate city, drive type, doors, engine size, seating capacity, and the full photo gallery. This is slower and uses more requests.",
+            "editor": "checkbox",
+            "default": false
+        },
+        "results_wanted": {
+            "title": "Maximum number of listings",
+            "type": "integer",
+            "description": "Maximum number of listings to save.",
+            "minimum": 1,
+            "default": 20,
+            "editor": "number"
+        },
+        "max_pages": {
+            "title": "Maximum listing pages",
+            "type": "integer",
+            "description": "Safety cap for how many listing pages to scan.",
+            "minimum": 1,
+            "default": 10,
+            "editor": "number"
+        },
+        "proxyConfiguration": {
+            "title": "Proxy configuration",
+            "type": "object",
+            "description": "Apify residential proxy is used by default. Choose another proxy only when you need a different network path.",
+            "editor": "proxy",
+            "default": {
+                "useApifyProxy": true,
+                "apifyProxyGroups": ["RESIDENTIAL"]
+            }
+        }
     },
-    "collectDetails": {
-      "title": "Collect listing details",
-      "type": "boolean",
-      "description": "Deprecated and ignored. Listing records already include all available fields; the Actor no longer visits detail pages.",
-      "editor": "checkbox",
-      "default": false
-    },
-    "results_wanted": {
-      "title": "Maximum number of listings",
-      "type": "integer",
-      "description": "Maximum number of listings to save.",
-      "minimum": 1,
-      "default": 20,
-      "editor": "number"
-    },
-    "max_pages": {
-      "title": "Maximum listing pages",
-      "type": "integer",
-      "description": "Safety cap for how many listing pages to scan.",
-      "minimum": 1,
-      "default": 10,
-      "editor": "number"
-    },
-    "proxyConfiguration": {
-      "title": "Proxy configuration",
-      "type": "object",
-      "description": "Residential Apify Proxy is used by default for reliable extraction. Switch to a different proxy configuration only if you need to.",
-      "editor": "proxy",
-      "default": {
-        "useApifyProxy": true,
-        "apifyProxyGroups": ["RESIDENTIAL"]
-      }
-    }
-  },
-  "required": [],
-  "additionalProperties": false
+    "required": [],
+    "additionalProperties": false
 }

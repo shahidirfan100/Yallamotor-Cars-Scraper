@@ -1,178 +1,156 @@
-## API Discovery
+# API Discovery
 
-> Current implementation: see the 2026-09-30 maintenance update below. Earlier sections are historical evidence and do not describe the current request flow.
+Discovery date: 2026-10-29. This file replaces the earlier notes. Everything below was checked against live YallaMotor responses and the installed `impit` 0.14.7 client before the current actor code was written.
 
-### Target
-- Domain: `uae.yallamotor.com`
-- Focus path: `/used-cars`
+## Target
 
-### Existing Actor Output Audit (Before Rewrite)
-- Existing fields: `listing_id`, `title`, `url`, `price_aed`, `price_text`, `year`, `mileage_km`, `city`, `fuel_type`, `transmission`, `regional_specs`, `body_style`, `previous_owners`, `images`, `source`, `source_page`, `data_source`, `scraped_at`, plus a few detail-only fields.
-- Main quality issues observed:
-  - Image arrays were very large (often hundreds of URLs per listing).
-  - Multiple size variants of the same image were included (`thumb`, `listing_main`, `webp_*`).
-  - Irrelevant non-listing assets were mixed into image output for some listings.
+- Marketplace hosts: `uae.yallamotor.com`, `egypt.yallamotor.com`, `ksa.yallamotor.com`, `qatar.yallamotor.com`, `kuwait.yallamotor.com`, `oman.yallamotor.com`, `bahrain.yallamotor.com`
+- Listing path: `/used-cars` and filtered paths such as `/used-cars/toyota/camry` or `/used-cars/bs_suv-crossover`
+- Detail path: `/used-cars/{make}/{model}/{year}/{slug}-{listingId}`
+- Pagination: `?page=N`, 22 to 25 listing entries per page
+- Authentication: none for public listing and detail pages
 
-### Endpoint Candidates (URLScan + Live Probe)
+`www.yallamotor.com` returns `301` to `uae.yallamotor.com`. The `sa` and `eg` hostnames do not resolve. Use `ksa` and `egypt` instead.
 
-| Endpoint | MIME | Status | Notes |
-|---|---|---|---|
-| `https://uae.yallamotor.com/api/v3/used_cars/search?page=1` | `application/json` (expected) | `403` (Cloudflare challenge) | Rich API exists but blocked in direct HTTP tests |
-| `https://uae.yallamotor.com/used-cars?page=1&_rsc=17q52` | `text/html` (SSR/Next response) | `200` | Contains `ItemList` + per-car `Product/Car` JSON-LD blocks with rich listing data |
-| `https://uae.yallamotor.com/api/v3/footer_links?place_id=1&locale=en` | `application/json` | `200` | Not listing data (navigation only) |
-| `https://uae.yallamotor.com/api/v3/location/get_cities/1?locale=en` | `application/json` | `200` | Not listing data (reference only) |
+## Fresh source check
 
-### Scoring (Per apify-updater rules)
+The public listing page is server rendered. It contains an `application/ld+json` `ItemList` with nested `Product` and `Car` entries, plus listing cards marked with `data-ad-id`. The cards carry badges, deal rating, photo count, regional specs, seller text, and the listing URL.
 
-| Candidate | JSON Direct (+30) | >15 fields (+25) | No auth (+20) | Pagination (+15) | Extends current fields (+10) | Total |
-|---|---:|---:|---:|---:|---:|---:|
-| `/api/v3/used_cars/search` | 30 | 25 | 0 (blocked) | 15 | 10 | 80 (not usable due 403) |
-| `/used-cars?page=N&_rsc=...` + JSON-LD | 0 | 25 | 20 | 15 | 10 | 70 (usable) |
+Live sample on 2026-10-29:
 
-### Selected API
-- Endpoint: `https://uae.yallamotor.com/used-cars?page=<page>&_rsc=<token>`
-- Method: `GET`
-- Auth: None (works without login in server-side requests)
+| Check                                             | Result                                     |
+| ------------------------------------------------- | ------------------------------------------ |
+| `GET https://uae.yallamotor.com/used-cars?page=1` | `200`, about 1.3 MB, 22 `ItemList` entries |
+| `GET ...?page=2`                                  | `200`, different listing IDs               |
+| `GET ...?page=4`                                  | `200`, different listing IDs               |
+| `GET https://ksa.yallamotor.com/used-cars`        | `200`, same structure                      |
+| `GET https://egypt.yallamotor.com/used-cars`      | `200`, same structure                      |
+| `GET /used-cars/toyota/camry?page=1`              | `200`, filtered listings                   |
+| `GET /used-cars/bs_suv-crossover?page=1`          | `200`, filtered listings                   |
+| `GET /used-cars/ct_dubai?page=1`                  | `301` to `/used-cars/dubai?page=1`         |
+| RSC request with `RSC: 1`                         | `200`, 337 bytes, no listing data          |
+| `?_rsc=...` query                                 | Same HTML as a plain `?page=N` request     |
+
+## Impit profile matrix
+
+Two fresh requests were made per profile on 2026-10-29. A pass means `200` with an `ItemList`, no Cloudflare interstitial.
+
+| `browser`    | Round 1 | Round 2 | Decision    |
+| ------------ | ------- | ------- | ----------- |
+| `okhttp4`    | 200     | 200     | Primary     |
+| `okhttp5`    | 200     | 200     | Rotation    |
+| `okhttp3`    | 200     | 200     | Rotation    |
+| `okhttp`     | 200     | 200     | Rotation    |
+| `ios18`      | 200     | 200     | Rotation    |
+| `firefox128` | 200     | 200     | Rotation    |
+| `firefox133` | 200     | 200     | Rotation    |
+| `firefox`    | 200     | 200     | Rotation    |
+| `chrome125`  | 200     | 403     | Rotation    |
+| `chrome151`  | 200     | 403     | Rotation    |
+| `chrome124`  | 403     | 200     | Rotation    |
+| `chrome`     | 403     | 200     | Rotation    |
+| `firefox144` | 403     | 200     | Rotation    |
+| `firefox135` | 403     | 403     | Last resort |
+| `chrome142`  | 403     | 403     | Last resort |
+| `chrome136`  | 403     | 403     | Last resort |
+| `chrome131`  | 403     | 403     | Last resort |
+| `chrome116`  | 403     | 403     | Last resort |
+| `chrome110`  | 403     | 403     | Last resort |
+| `chrome107`  | 403     | 403     | Last resort |
+| `chrome104`  | 403     | 403     | Last resort |
+| `chrome101`  | 403     | 403     | Last resort |
+| `chrome100`  | 403     | 403     | Last resort |
+
+The Cloudflare challenge is intermittent and fingerprint sensitive. A profile that works once can fail on the next request. The actor therefore does not trust a fixed list. It starts from the last profile that worked, tries the highest priority untried profile after every block, and quarantines a profile only when the TLS handshake itself is rejected.
+
+Re-run `npm run profiles:check` when the site starts blocking the current pool. The script checks every profile and prints `OK`, `CHALLENGE`, or an error without changing actor files.
+
+`impit` 0.14.5 rejected `ios18` with a TLS decode error. Version 0.14.7 accepts it, which is why the dependency was raised to `^0.14.7`.
+
+## Impit client behavior that affects the actor
+
+Two issues were reproduced directly on Windows:
+
+1. Passing a plain object as `headers` to `client.fetch(url, { headers: {...} })` throws `Failed to get Array length on RequestInit.headers` in both 0.14.5 and 0.14.7. Only an array of tuples works at the request level.
+2. Response headers differ between versions. `impit` 0.14.5 returned a plain object without `.get()`. Version 0.14.7 returns a Headers-like object with `.get()` and `.entries()`.
+
+The actor passes headers once through the `Impit` constructor, where a record is accepted, and reads response headers through a normalizer that handles objects, arrays, `Map`, and `Headers`. Do not move headers back into the per-request object form.
+
+Redirects also changed between versions. In 0.14.5, a `301` from `/used-cars/ct_dubai?page=1` was returned even when redirects were requested. In 0.14.7, redirects are followed by default. The actor sets `followRedirects: false` and follows `Location` headers manually, which keeps behavior predictable across versions and makes filtered URL redirects explicit.
+
+## JSON API candidates
+
+Every candidate below was tested with desktop and app style headers, with and without a referer and origin.
+
+| Candidate                                   | Result                                            | Decision |
+| ------------------------------------------- | ------------------------------------------------- | -------- |
+| `/api/v3/used_cars/search?page=1`           | `401 {"error":"unauthorized"}`                    | Rejected |
+| `/api/v3/used_cars?page=1`                  | `401`                                             | Rejected |
+| `/api/v3/listing/search?page=1`             | `401`                                             | Rejected |
+| `/api/v3/search?page=1`                     | `401`                                             | Rejected |
+| `/api/v3/used_cars/filters`                 | `401`                                             | Rejected |
+| `/api/v3/location/get_cities/1`             | `401`                                             | Rejected |
+| `/api/v1/used_cars/search?page=1`           | `401 {"status":401,"message":"Unauthorize User"}` | Rejected |
+| `/api/v2/used_cars/{id}`                    | `302` to the site root                            | Rejected |
+| `/graphql`                                  | `404` HTML error page                             | Rejected |
+| `mobile-api.yallamotor.com`                 | DNS failure                                       | Rejected |
+| `api.yallamotor.com`                        | DNS failure                                       | Rejected |
+| `m.yallamotor.com`, `mobile.yallamotor.com` | DNS failure                                       | Rejected |
+
+No public JSON endpoint returned listing data. The `api/v3` family requires credentials that the public site does not expose. The actor does not guess tokens or replay private credentials.
+
+Public YallaMotor actor listings were reviewed for endpoint hypotheses. One listing used `sa` and `eg` country hosts and an RSC-first request. Live checks showed that `sa` and `eg` do not resolve, while `ksa` and `egypt` do. RSC returned a 337-byte component payload with no listing data. Neither hypothesis was adopted as-is.
+
+The client JavaScript bundles were downloaded and searched for API hosts, tokens, and endpoint strings. They contain no listing API calls. Listing data is delivered by the server rendered HTML, so the HTML source is the correct public source.
+
+## Selected source
+
+- Format: server rendered HTML
+- Parse path: `application/ld+json` `ItemList` with nested `Product` and `Car`, in-page listing cards, and escaped Next.js flight data for detail galleries
+- Auth: none
 - Pagination: `page` query parameter
-- Fields available (from JSON-LD): listing URL, listing title, image, make/brand, model, year, price, currency, mileage, fuel type, transmission, body type, color, doors, engine/cylinders, city, condition, seller metadata, description, and more.
-- Fields newly added vs prior behavior: `image_url` (single canonical image), `make`, `model`, `color`, `drive_type`, `condition`, `certified`.
-- Field count: ~25+ non-empty fields per listing on page 1 (vs smaller stable subset previously used).
+- Fields available on listing pages: listing ID, title, URL, price, currency, price validity, availability, year, mileage, fuel type, transmission, body type, color, condition, make, model, description, image, card badges, deal rating, photo count, regional specs, seller note
+- Fields available only on detail pages: accurate city, drive type, door count, engine displacement, cylinder count when published, seating capacity, full gallery images
 
-### Why this endpoint was selected
-- It is currently the richest **working** source under direct HTTP extraction.
-- It avoids the direct `api/v3/used_cars/*` 403 issue.
-- JSON-LD blocks provide structured per-listing data and one canonical listing image, which prevents duplicate/irrelevant image noise.
+The actor keeps listing pages as the default source because one request returns 22 listings. Detail pages are optional through `collectDetails` because each one adds a request and roughly 700 KB.
 
----
+## Detail page findings
 
-## Maintenance Update (2026-08-18)
+A detail page returns:
 
-### JSON-LD structure changed
-The used-cars page no longer exposes flat `Product/Car` JSON-LD blocks. Today the listing data lives **inside** the `ItemList` block:
+- A `Product` and `Car` JSON-LD block with `numberOfDoors`, `driveWheelConfiguration`, `vehicleEngine.engineDisplacement`, `vehicleSeatingCapacity`, and `offers.availableAtOrFrom`
+- An escaped Next.js hydration payload with `"pictures":{"count":N,"thumb_pictures":[...],"slideshow_picture":[...]}`
 
-```json
-{
-  "@type": "ItemList",
-  "itemListElement": [
-    {
-      "@type": "ListItem",
-      "position": 1,
-      "item": {
-        "@type": ["Product", "Car"],
-        "name": "Used Nissan Sentra  1.6L SV 2014",
-        "url": "https://uae.yallamotor.com/used-cars/nissan/sentra/2014/...-2130608",
-        "brand": { "@type": "Brand", "name": "nissan" },
-        "model": "sentra",
-        "vehicleModelDate": "2014",
-        "mileageFromOdometer": { "@type": "QuantitativeValue", "value": 333000 },
-        "offers": { "@type": "Offer", "price": 12000, "priceCurrency": "AED" },
-        "...": "and more"
-      }
-    }
-  ]
-}
-```
+The gallery is not in the JSON-LD image field, which usually holds one image. The hydration payload holds the full set. The actor unescapes the payload, reads the `slideshow_picture` array for the current listing ID, and keeps up to 30 unique images. Detail failures keep the listing-level record intact.
 
-The parser reads `itemListElement[i].item` first and falls back to the legacy flat shape for backward compatibility. The `_rsc` query parameter is cosmetic (plain `?page=N` returns the same HTML); it is kept so the documented request pattern stays stable.
+## Parser fallback chain
 
-### Cloudflare protection
-Both `uae.yallamotor.com` and `egypt.yallamotor.com` now serve a Cloudflare managed/JS challenge to datacenter IPs. It is intermittent: a fresh session may get `403` or a `200` challenge page (title `Just a moment...`, ~6 KB body, no `ItemList`). The previous actor stopped immediately on that page and saved `0` listings.
+1. `ItemList` entries with a nested `item` object.
+2. Flat `ItemList` entries whose details live in a separate `Product` block.
+3. Standalone `Product` or `Car` blocks.
+4. Listing cards marked with `data-ad-id`.
+5. Generic `article` cards containing a used-cars link.
+6. `__NEXT_DATA__` car objects, if a future build adds that script.
 
-Mitigations implemented in `src/main.js`:
-- The HTTP client is now **impit** (Chrome TLS + header impersonation), which passes the challenge far more reliably than `got-scraping`.
-- One session = one `Impit` instance + shared `CookieJar` (tough-cookie) + stable proxy session id, giving cookie/IP continuity across pagination like a real browser.
-- Block detection: `403/429/5xx`, tiny 200 bodies (<50 KB), or `Just a moment` / `_cf_chl_opt` / `Enable JavaScript and cookies` markers.
-- Bounded recovery: up to 4 attempts per page with backoff, session rotation after repeated blocks, and a stop after 3 consecutive blocked pages.
-- Detail galleries reuse the same session and retry once on a blocked/empty response.
+A page is accepted only when it contains a listing marker (`ItemList`, `Product`, `data-ad-id`, or a used-cars link). A `200` response with a login page or challenge body is retried, not parsed as an empty result. An explicit no-results page stops the run with a normal message.
 
-### Live behavior observed (Aug 2026)
-| Request profile | Result |
-|---|---|
-| impit `browser: 'chrome'` + cookie jar | `200`, `ItemList` with 22 items per page |
-| `?page=N` (any N) | same HTML as `?page=N&_rsc=...` |
-| `RSC: 1` flight request | `text/x-component`, 253 B (stale token; not used) |
-| `api/v3/used_cars/search?page=1` | `401` (auth required, not usable) |
-| plain `got-scraping` XHR-style headers | intermittent `403` challenge |
+## Recovery design
 
-## Maintenance Update (2026-09-30)
+- Profile pool: all documented `impit` browser values, ordered by live reliability.
+- Rotation: after a block or network error, try the highest priority profile that has not been tried in this run. A stale start profile therefore falls back to `okhttp4` immediately.
+- Quarantine: only TLS handshake failures remove a profile for the rest of the run.
+- Proxy: one sticky session ID per request identity. Rotation requests a new session for residential or custom proxy configurations. Unblocker requests omit the session ID.
+- Retry budget: 8 attempts for listing pages, 3 for detail pages. Delays honor `Retry-After` and are capped at 15 seconds.
+- Persisted identity: the last successful profile is stored under the `request-profile` key and tried first on the next run when available.
+- Redirects: up to 4 manual hops.
+- Validation: page structure is checked before a response is treated as usable.
+- Failure behavior: a fatal listing page failure exits non-zero after saving any earlier page batches. Detail failures do not fail the run.
 
-### Reported failure and root cause
+## Rejected alternatives
 
-- Cloud build run failed at page 1 with `HTTP 403 (challenge page)` after the Patchright Chrome session recovery was exhausted. Headless browser automation is reliably fingerprinted and challenged by YallaMotor's Cloudflare edge, so the actor saved 0 records even though the source itself is reachable.
-- Direct `fetch`/undici and impit **without** impersonation also return the Cloudflare `Just a moment...` interstitial (HTTP 403). The failure is fingerprint-based, not an outage or a proxy-only problem.
-
-### Scope and acceptance checks
-
-- Preserve the public `startUrl`, `collectDetails`, `results_wanted`, `max_pages`, and `proxyConfiguration` inputs and the existing JSON-LD output mapping.
-- Replace browser automation with a TLS/HTTP-impersonating HTTP client; keep all implementation code in `src/main.js`.
-- Files in scope: `src/main.js`, `package.json`/lockfile, `Dockerfile`, active input schema, focused regression tests, local test input, and relevant documentation.
-- Acceptance: lint and regression tests pass; listing smoke produces non-empty records; pagination respects the requested cap; filters are preserved; blocked/malformed pages do not become successful empty searches; detail failures preserve core listing data.
-
-### Current selected source
-
-- Endpoint: the caller's public UAE/Egypt (and GCC) `/used-cars` URL with its original filter parameters and a `page` parameter.
-- Method: `impit` `GET` with browser impersonation and `http3: false`. No browser process, no separate cookie jar.
-- Format: HTML containing structured `application/ld+json` `ItemList` entries with nested `Product`/`Car` objects; detail pages carry the full `ymimg1.b8cdn.com` gallery.
-- Auth: none for the public listing source. The `api/v3/...` JSON endpoints return `401 {"error":"unauthorized"}` and were rejected rather than used without a verified authentication flow.
-- Pagination: each live page exposes 22 entries and `?page=N` advances correctly.
-- Fields: unchanged existing mapper. No new public fields were added.
-- `_rsc` is not needed for the HTML/JSON-LD source and is removed. No token is hardcoded or logged.
-
-### Impit browser-profile matrix (verified 2026-09-30, repeated for stability)
-
-| `browser` value | Listing page result | Decision |
-|---|---|---|
-| `chrome` | `200`, `ItemList` (~1,261,190 B) | Selected (primary) |
-| `chrome151` | `200`, `ItemList` | Selected (rotation) |
-| `firefox` | `200`, `ItemList` | Selected (rotation) |
-| `firefox144` | `200`, `ItemList` | Selected (rotation) |
-| `okhttp4` | `200`, `ItemList` | Selected (rotation) |
-| `chrome136` | `403` challenge | Rejected |
-| `chrome142` | `403` challenge | Rejected |
-| `ios18` | TLS handshake failure | Rejected |
-| *none* (no impersonation) | `403` challenge | Rejected |
-| `got-scraping` desktop Chrome (comparison) | `200`, `ItemList` | Equivalent; impit preferred |
-
-The five working profiles are rotated on a block, so a challenged fingerprint is always replaced by a different one.
-
-### Evidence matrix
-
-| Candidate | Profile/context | Status and marker | Pagination | Decision |
-|---|---|---|---|---|
-| Patchright Chrome | Headless browser navigation and in-page fetch | Cloudflare challenge, no ItemList | Blocked on page 1 | Removed |
-| Public listing source | impit `chrome` | `200`, ItemList with 22 entries | `?page=N` returns 22 | Selected (primary) |
-| Public listing source | impit `firefox`, `firefox144`, `okhttp4`, `chrome151` | `200`, ItemList | Same | Rotation pool |
-| Public listing source | impit `chrome136`, `chrome142` | `403` challenge | Not verified | Rejected |
-| Public listing source | impit `ios18` | TLS handshake error | Not verified | Rejected |
-| `/api/v3/used_cars/search`, `/api/v3/used_cars`, `/api/v3/listing/search`, `/api/v3/search` | impit `chrome`, `accept: application/json` | `401 {"error":"unauthorized"}` | Not usable | Rejected |
-| UAE / Egypt / KSA country hosts | impit `chrome` | `200`, ItemList with 22 entries each | Yes | Confirmed |
-| Detail page | impit `chrome` | `200`, 61 target gallery images for a live listing | n/a | Confirmed |
-
-### Session, recovery, and deployment
-
-- One session = one rotating impit client. `IMPIT_BROWSERS = ['chrome','firefox','okhttp4','chrome151','firefox144']`. The client is constructed lazily and reused. On `403`, `429`, a challenge body, or a network error the session rotates to the next profile (and, when proxying, a fresh sticky proxy session) with capped backoff.
-- Cloudflare rate-limits bursts from a single fingerprint/IP, so requests are paced with a minimum interval plus jitter (`REQUEST_MIN_INTERVAL_MS` / `REQUEST_INTERVAL_JITTER_MS`). A live multi-page run hit a page-1 challenge once, rotated `chrome` → `firefox`, and completed 45 unique records across 3 pages.
-- Detail galleries run at concurrency 3 with staggered starts using the same session and rotation. A detail failure keeps the listing-level record and its image.
-- Proxy handling is unchanged: `Actor.createProxyConfiguration()`. Residential/custom proxy requests keep one sticky session id; Unblocker requests omit the session id. No paid proxy is silently enabled and none was tested locally.
-- Short valid pages are not classified as blocked based on byte length. An explicit empty ItemList is valid; missing/malformed ItemList data fails clearly.
-- Partial page batches remain saved on a later failure. Fatal failures exit nonzero; cleanup no longer masks the error with an unconditional successful Actor exit.
-- `src/main.js` no longer imports a browser. Docker uses the lightweight `apify/actor-node:22` base image (no browser layer, no download hooks), and `impit` ships prebuilt per-platform binaries recorded in `package-lock.json` (including `impit-linux-x64-gnu` for the Docker build).
-
-## Maintenance Update (2026-09-30 — Speed pass)
-
-Supersedes the pacing, detail-gallery, and proxy notes in the section above.
-
-### Changes
-- **Detail-page visiting removed.** The Actor no longer opens individual listing pages for multi-image galleries. Rows are built entirely from the listing pages' JSON-LD `ItemList`, which already carries all mapped fields. `collectDetails` remains in the input schema but is deprecated and ignored so existing saved inputs keep validating.
-- **Images kept from listing data.** `image_url` and `images` are populated from the listing page. `collectListingImages()` normalizes and dedupes every image value (`entry.image` / `product.image`, string or array), so a listing page that exposes several images yields several. Today the listing source exposes one image per listing.
-- **Listing-page card extras.** The search-result cards carry fields the JSON-LD omits. Keyed by `data-ad-id`, the parser reads `[role="status"]` badges (`featured`, `certified`), `[aria-label^="Deal Rating:"]` (`price_rating`), `[aria-label$="images available"]` (`photos_count` — the gallery size, without opening the listing), the `dl` specs list (`regional_specs`), and the `p.line-clamp-2` snippet (`seller_description`). The JSON-LD `offers` block also contributes `currency`, `price_valid_until`, and `availability`.
-- **Bulk image API check (no detail visits).** The listing page, its embedded Next.js RSC flight payload (`self.__next_f`), and the JSON-LD `ItemList` all expose exactly one image per listing; the flight payload adds only UI translation strings, not extra listing data. All `/api/v3/used_cars/*` variants (including `/pictures`, `/images`, `/media`) return `401 {"error":"unauthorized"}`. `/api/v2/used_cars/{id}` is a catch-all that returns the HTML page, not JSON. Full multi-photo galleries exist only in the per-listing detail HTML (server-rendered, ~759 KB, 15 images for the sampled listing), so collecting them requires a detail visit. No public bulk image source was found, so the Actor keeps the single listing-level image and stays fast.
-- **Pacing removed.** The fixed minimum interval between requests was dropped for speed; recovery relies on the existing bounded retries plus browser-profile and sticky-proxy rotation. `REQUEST_TIMEOUT_MS` was lowered from 45s to 30s so a stalled request fails over sooner.
-- **Residential proxy is the default input.** `proxyConfiguration.default` is now `{"useApifyProxy": true, "apifyProxyGroups": ["RESIDENTIAL"]}`.
-- **Quieter logs.** Per-page logs no longer print the active client profile, and retry messages are shorter.
-
-### Evidence
-- Cloud run on build `1.0.11` with detail visiting still enabled took ~2m26s for 44 records (about 34s per page of detail galleries). With detail visiting removed and no pacing, the same listing pages are fetched back-to-back and per-page work drops to JSON-LD parsing plus a single push.
-- Local run: 66 records across 3 listing pages in ~17s (no detail requests).
-- Profile/proxy rotation is unchanged and still handles the intermittent Cloudflare 403 that occurs on the first attempt from a fresh session.
-
+- Browser automation: not needed. The source is available over plain HTTP with impersonation.
+- `got-scraping`: it also reaches the HTML, but it does not provide the browser profile rotation used here.
+- Public JSON API: requires credentials that are not available, so it cannot be a supported source.
+- RSC flight requests: return a tiny component payload with no listing data.
+- Mobile hosts: do not resolve.
+- `sa` and `eg` hostnames: do not resolve. The working hosts are `ksa` and `egypt`.

@@ -1,43 +1,58 @@
 {
-  "actorSpecification": 1,
-  "fields": {
-    "listing_id": "Listing ID",
-    "title": "Title",
-    "price_aed": "Price (AED)",
-    "year": "Year",
-    "mileage_km": "Mileage (KM)",
-    "city": "City",
-    "fuel_type": "Fuel Type",
-    "transmission": "Transmission",
-    "regional_specs": "Regional Specs",
-    "price_rating": "Price Rating",
-    "photos_count": "Number of Photos",
-    "featured": "Featured",
-    "certified": "Certified",
-    "url": "URL",
-    "image_url": "Primary Image URL",
-    "images": "Vehicle Images",
-    "scraped_at": "Scraped At"
-  },
-  "views": {
-    "overview": {
-      "title": "Overview",
-      "transformation": {
-        "fields": [
-          "listing_id",
-          "title",
-          "price_aed",
-          "year",
-          "mileage_km",
-          "city",
-          "fuel_type",
-          "transmission",
-          "regional_specs",
-          "url",
-          "image_url",
-          "scraped_at"
-        ]
-      }
+    "actorSpecification": 1,
+    "fields": {
+        "listing_id": "Listing ID",
+        "title": "Title",
+        "price_aed": "Price",
+        "currency": "Currency",
+        "year": "Year",
+        "mileage_km": "Mileage (KM)",
+        "city": "City",
+        "fuel_type": "Fuel Type",
+        "transmission": "Transmission",
+        "regional_specs": "Regional Specs",
+        "body_style": "Body Style",
+        "drive_type": "Drive Type",
+        "color": "Color",
+        "number_of_doors": "Doors",
+        "engine_displacement_cc": "Engine Displacement (CC)",
+        "seating_capacity": "Seating Capacity",
+        "condition": "Condition",
+        "price_rating": "Price Rating",
+        "photos_count": "Number of Photos",
+        "featured": "Featured",
+        "certified": "Certified",
+        "make": "Make",
+        "model": "Model",
+        "url": "URL",
+        "image_url": "Primary Image URL",
+        "images": "Vehicle Images",
+        "scraped_at": "Scraped At"
+    },
+    "views": {
+        "overview": {
+            "title": "Overview",
+            "transformation": {
+                "fields": [
+                    "listing_id",
+                    "title",
+                    "price_aed",
+                    "currency",
+                    "year",
+                    "mileage_km",
+                    "city",
+                    "fuel_type",
+                    "transmission",
+                    "regional_specs",
+                    "body_style",
+                    "drive_type",
+                    "make",
+                    "model",
+                    "url",
+                    "image_url",
+                    "scraped_at"
+                ]
+            }
+        }
     }
-  }
 }

@@ -1,138 +1,181 @@
 ## What does YallaMotor Used Cars Scraper do?
 
-YallaMotor Used Cars Scraper collects used car listings from YallaMotor, the leading vehicle marketplace in the UAE and Egypt. Provide the default used cars page or a filtered listing URL, choose how many listings you need, and receive structured records with price, mileage, specs, seller details, vehicle images, and the direct listing URL. It is built for price monitoring, inventory analysis, market research, lead generation, and automotive reporting workflows.
+YallaMotor Used Cars Scraper collects public used-car listings from YallaMotor marketplaces in the UAE, Egypt, Saudi Arabia, Qatar, Kuwait, Oman, and Bahrain. Paste a used-cars URL, choose how many listings you need, and receive structured records with price, mileage, specifications, seller notes, images, and the direct listing URL.
 
-The Actor works with both `uae.yallamotor.com` and `egypt.yallamotor.com`. Each dataset item is cleaned before saving: empty fields are removed and duplicate listings are dropped, so the output is ready for spreadsheets, dashboards, and downstream applications without extra cleanup.
+The Actor follows the filters already present in your URL, then paginates through the results. Each listing is cleaned before saving: empty values are removed and duplicate listing IDs are dropped. The dataset is ready for spreadsheets, dashboards, price monitoring, inventory research, and automotive reporting.
 
 ## Why use YallaMotor Used Cars Scraper?
 
-- **Structured vehicle datasets** - Replace manual copy-paste with consistent listing records that can be searched, compared, and exported.
-- **Price and market monitoring** - Run the same search again to compare asking prices, mileage, cities, and inventory over time.
-- **Rich listing fields** - Every record includes regional specs, drive type, color, doors, seller type, and other details published on the listing page.
-- **Fast extraction** - Listings are read directly from the search results pages, so runs finish quickly even at large result counts.
-- **Residential proxy by default** - Runs use Apify residential proxy out of the box for stable access, with no setup required.
-- **Clean output** - Empty and duplicate values are removed automatically, so the dataset stays production-ready.
-- **Automation-ready** - Schedule recurring runs, connect webhooks, or retrieve results through the Apify API.
-- **Easy to run** - The Actor runs from Apify Console with form-based inputs and needs no coding.
+- **Build a usable vehicle dataset** - Replace manual copy-paste with consistent records you can search, compare, and export.
+- **Track prices and inventory** - Run the same filtered URL again to compare asking prices, mileage, and available stock over time.
+- **Cover multiple Gulf markets** - Use the UAE, Egypt, Saudi Arabia, Qatar, Kuwait, Oman, or Bahrain marketplace with the matching country URL.
+- **Choose your detail level** - Keep the default fast run from listing pages, or enable full details for accurate city, drive type, doors, engine size, seating capacity, and the complete photo gallery.
+- **Handle public site changes** - The Actor rotates request identities and retries temporary blocks on its own. If a page cannot be read, the run fails with a clear message instead of saving an empty dataset.
+- **Use Apify features** - Schedule recurring runs, connect webhooks, download CSV or Excel files, or read the dataset through the Apify API.
 
 ## What data can you extract from YallaMotor?
 
-Each listing can include the following fields when YallaMotor publishes that information:
+Each dataset item represents one used-car listing. Fields appear when YallaMotor publishes that value for the listing.
 
-| Field | Description |
-|-------|-------------|
-| `title` | Listing title, such as year, make, and model |
-| `price_aed` | Numeric price in AED |
-| `year` | Model year |
-| `mileage_km` | Odometer reading in kilometers |
-| `city` | Listing city |
-| `fuel_type` | Fuel type such as Petrol, Diesel, or Hybrid |
-| `transmission` | Transmission type such as Automatic or Manual |
-| `body_style` | Body style such as Sedan, SUV, or Coupe |
-| `drive_type` | Drive configuration such as Front, Rear, or All wheel drive |
-| `make` and `model` | Vehicle manufacturer and model name |
-| `regional_specs` | Regional specification label when available |
-| `price_rating` | Deal rating label such as Fair Deal or Good Deal when shown |
-| `photos_count` | Number of photos published for the listing |
-| `featured` and `certified` | Listing badges when present |
-| `image_url` | Primary vehicle image URL |
-| `images` | Vehicle image URLs collected from the listing page |
-| `url` | Direct YallaMotor listing URL |
-| `scraped_at` | ISO timestamp showing when the record was collected |
+| Field                    | Description                                                  |
+| ------------------------ | ------------------------------------------------------------ |
+| `listing_id`             | Stable numeric listing ID from the listing URL               |
+| `title`                  | Listing title, such as year, make, model, and trim           |
+| `url`                    | Direct YallaMotor listing URL                                |
+| `price_aed`              | Numeric asking price                                         |
+| `price_text`             | Display price with the local currency code                   |
+| `currency`               | Currency code such as AED, EGP, SAR, QAR, KWD, BHD, or OMR   |
+| `price_rating`           | Deal label when YallaMotor shows one                         |
+| `year`                   | Model year                                                   |
+| `mileage_km`             | Odometer reading in kilometers                               |
+| `city`                   | Listing city                                                 |
+| `fuel_type`              | Petrol, diesel, hybrid, electric, or another published value |
+| `transmission`           | Automatic, manual, or another published value                |
+| `regional_specs`         | Regional specification label such as GCC or Korean specs     |
+| `body_style`             | Sedan, SUV, coupe, pickup, and similar body styles           |
+| `drive_type`             | Front-wheel, rear-wheel, all-wheel, or four-wheel drive      |
+| `color`                  | Exterior color                                               |
+| `number_of_doors`        | Number of doors                                              |
+| `number_of_cylinders`    | Cylinder count when the source publishes it                  |
+| `engine_displacement_cc` | Engine displacement in cubic centimeters                     |
+| `seating_capacity`       | Number of seats                                              |
+| `condition`              | Used or another published condition value                    |
+| `seller_type`            | Seller type when available                                   |
+| `certified`              | Certification label when available                           |
+| `featured`               | Whether the listing is marked as featured                    |
+| `photos_count`           | Number of photos YallaMotor lists for the car                |
+| `make` and `model`       | Vehicle manufacturer and model                               |
+| `description`            | Listing description                                          |
+| `seller_description`     | Short seller note from the listing card                      |
+| `image_url`              | Primary vehicle image URL                                    |
+| `images`                 | Vehicle image URLs                                           |
+| `source`                 | Source host, such as `uae.yallamotor.com`                    |
+| `source_page`            | Listing page used to find the record                         |
+| `scraped_at`             | ISO timestamp for when the record was collected              |
 
 ## How to use YallaMotor Used Cars Scraper
 
-1. Open YallaMotor Used Cars Scraper in Apify Console.
-2. Use the default used cars page, or open YallaMotor, apply filters (city, make, model, price, year), and copy the resulting public URL into `startUrl`.
-3. Set `results_wanted` for the number of listings you want and `max_pages` as a safety cap.
-4. Run the Actor and review the dataset preview.
-5. Download the results as JSON, CSV, Excel, or XML, or connect the dataset to your workflow.
+1. Open the Actor in Apify Console.
+2. Open YallaMotor and apply the country, city, make, model, price, year, or body-style filters you need.
+3. Copy the public used-cars URL from the address bar into `startUrl`.
+4. Set `results_wanted` for the number of listings and `max_pages` as a safety cap.
+5. Leave `collectDetails` off for a fast run, or turn it on for full specifications and galleries.
+6. Run the Actor and review the dataset preview.
+7. Download the data or connect the dataset to your workflow.
 
-For a quick test, use a limit of 20 listings. Once the dataset has the vehicles and fields you expect, increase the limit or schedule a repeat run for monitoring.
+For a first test, use the default UAE page with `results_wanted: 20` and `max_pages: 2`.
 
 ## Input Parameters
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `startUrl` | String | No | `https://uae.yallamotor.com/used-cars` | Starting listing page URL. Use the default used cars page or any filtered used-cars URL. |
-| `results_wanted` | Integer | No | `20` | Maximum number of listings to save. Minimum value is `1`. |
-| `max_pages` | Integer | No | `10` | Safety cap for how many listing pages to scan. Minimum value is `1`. |
-| `proxyConfiguration` | Object | No | `{"useApifyProxy": true, "apifyProxyGroups": ["RESIDENTIAL"]}` | Proxy settings. Apify residential proxy is used by default for stable access. |
+| Parameter            | Type    | Required | Default                                | Description                                                                                                                                          |
+| -------------------- | ------- | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `startUrl`           | String  | No       | `https://uae.yallamotor.com/used-cars` | Public YallaMotor used-cars URL. Any country, city, make, model, price, or body-style filters in the URL are kept.                                   |
+| `collectDetails`     | Boolean | No       | `false`                                | Open each listing to add accurate city, drive type, doors, engine size, seating capacity, and the full photo gallery. Slower and uses more requests. |
+| `results_wanted`     | Integer | No       | `20`                                   | Maximum number of listings to save. Minimum value is `1`.                                                                                            |
+| `max_pages`          | Integer | No       | `10`                                   | Safety cap on the number of listing pages to scan. Minimum value is `1`.                                                                             |
+| `proxyConfiguration` | Object  | No       | Apify residential proxy                | Proxy settings. Residential proxy is used by default for stable access.                                                                              |
 
 ## Output Data
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `listing_id` | Number | Unique listing ID parsed from the listing URL |
-| `title` | String | Listing title |
-| `url` | String | Direct listing URL |
-| `price_aed` | Number | Numeric price in AED |
-| `price_text` | String | Human-readable price text |
-| `currency` | String | Price currency code such as AED |
-| `price_rating` | String | Deal rating label when shown |
-| `price_valid_until` | String | Price validity date when published |
-| `availability` | String | Availability status such as InStock |
-| `year` | Number | Model year |
-| `mileage_km` | Number | Mileage in kilometers |
-| `city` | String | Listing city |
-| `fuel_type` | String | Fuel type |
-| `transmission` | String | Transmission type |
-| `regional_specs` | String | Regional specs label |
-| `body_style` | String | Vehicle body style |
-| `drive_type` | String | Drive wheel configuration |
-| `color` | String | Exterior color |
-| `number_of_doors` | Number | Number of doors |
-| `number_of_cylinders` | Number | Engine cylinder count |
-| `condition` | String | Listing condition text |
-| `seller_type` | String | Seller type when available |
-| `certified` | String | Certification flag when available |
-| `featured` | Boolean | Whether the listing is featured |
-| `photos_count` | Number | Number of photos published for the listing |
-| `make` | String | Vehicle make |
-| `model` | String | Vehicle model |
-| `description` | String | Vehicle description |
-| `seller_description` | String | Seller description snippet from the listing card |
-| `image_url` | String | Primary vehicle image URL |
-| `images` | Array | Vehicle image URLs collected from the listing page |
-| `source` | String | Source domain such as `uae.yallamotor.com` |
-| `source_page` | String | Listing page used for extraction |
-| `scraped_at` | String | ISO timestamp of extraction |
+| Field                    | Type    | Description                          |
+| ------------------------ | ------- | ------------------------------------ |
+| `listing_id`             | Number  | Unique listing ID                    |
+| `title`                  | String  | Listing title                        |
+| `url`                    | String  | Direct listing URL                   |
+| `price_aed`              | Number  | Asking price as a number             |
+| `price_text`             | String  | Price with currency code             |
+| `currency`               | String  | Currency code                        |
+| `price_rating`           | String  | Deal rating label                    |
+| `price_valid_until`      | String  | Price validity date when published   |
+| `availability`           | String  | Availability value such as `InStock` |
+| `year`                   | Number  | Model year                           |
+| `mileage_km`             | Number  | Mileage in kilometers                |
+| `city`                   | String  | Listing city                         |
+| `fuel_type`              | String  | Fuel type                            |
+| `transmission`           | String  | Transmission type                    |
+| `regional_specs`         | String  | Regional specification label         |
+| `body_style`             | String  | Body style                           |
+| `drive_type`             | String  | Drive configuration                  |
+| `color`                  | String  | Exterior color                       |
+| `number_of_doors`        | Number  | Door count                           |
+| `number_of_cylinders`    | Number  | Cylinder count                       |
+| `engine_displacement_cc` | Number  | Engine size in cubic centimeters     |
+| `seating_capacity`       | Number  | Seat count                           |
+| `condition`              | String  | Condition value                      |
+| `seller_type`            | String  | Seller type                          |
+| `certified`              | String  | Certification label                  |
+| `featured`               | Boolean | Featured listing flag                |
+| `photos_count`           | Number  | Number of published photos           |
+| `make`                   | String  | Vehicle make                         |
+| `model`                  | String  | Vehicle model                        |
+| `description`            | String  | Listing description                  |
+| `seller_description`     | String  | Seller note from the listing card    |
+| `image_url`              | String  | Primary image URL                    |
+| `images`                 | Array   | Image URLs                           |
+| `source`                 | String  | Source hostname                      |
+| `source_page`            | String  | Listing page used for the record     |
+| `scraped_at`             | String  | ISO timestamp                        |
 
 ## Usage Examples
 
-### Basic run
+### Basic UAE run
 
-Collect the first 20 listings from the default YallaMotor UAE used cars page:
+Collect the first 20 listings from the default UAE used-cars page.
 
 ```json
 {
-  "startUrl": "https://uae.yallamotor.com/used-cars",
-  "results_wanted": 20,
-  "max_pages": 3
+    "startUrl": "https://uae.yallamotor.com/used-cars",
+    "results_wanted": 20,
+    "max_pages": 2
 }
 ```
 
-### City-filtered listing URL
+### City or make filtered URL
 
-Collect a larger snapshot from a city or filter page by copying the public URL after applying filters on YallaMotor:
+Use a filtered YallaMotor URL to keep the search narrow. This example collects Toyota listings from Dubai.
 
 ```json
 {
-  "startUrl": "https://uae.yallamotor.com/used-cars/ct_dubai",
-  "results_wanted": 50,
-  "max_pages": 8
+    "startUrl": "https://uae.yallamotor.com/used-cars/dubai/toyota",
+    "results_wanted": 50,
+    "max_pages": 4
 }
 ```
 
-### Larger run
+### Full details and photo galleries
 
-Collect a larger volume. Apify residential proxy is used by default for stable access:
+Turn on `collectDetails` when you need the full specification set and gallery images. Expect a slower run.
 
 ```json
 {
-  "startUrl": "https://uae.yallamotor.com/used-cars",
-  "results_wanted": 500,
-  "max_pages": 25
+    "startUrl": "https://uae.yallamotor.com/used-cars/mercedes-benz",
+    "collectDetails": true,
+    "results_wanted": 20,
+    "max_pages": 2
+}
+```
+
+### Another Gulf market
+
+Use the country host that matches the marketplace you need.
+
+```json
+{
+    "startUrl": "https://ksa.yallamotor.com/used-cars",
+    "results_wanted": 50,
+    "max_pages": 3
+}
+```
+
+### Larger recurring snapshot
+
+Collect a larger sample for price monitoring. Apify residential proxy is enabled by default.
+
+```json
+{
+    "startUrl": "https://uae.yallamotor.com/used-cars",
+    "results_wanted": 200,
+    "max_pages": 10
 }
 ```
 
@@ -140,84 +183,101 @@ Collect a larger volume. Apify residential proxy is used by default for stable a
 
 ```json
 {
-  "listing_id": 2097481,
-  "title": "Used Nissan Sentra 1.6L SV 2014",
-  "url": "https://uae.yallamotor.com/used-cars/nissan/sentra/2014/used-nissan-sentra-1-6l-sv-2014-2097481",
-  "price_aed": 12000,
-  "price_text": "AED 12000",
-  "year": 2014,
-  "mileage_km": 333000,
-  "city": "sharjah",
-  "fuel_type": "Petrol",
-  "transmission": "Automatic",
-  "body_style": "Sedan",
-  "drive_type": "Front-wheel drive",
-  "color": "Silver",
-  "make": "nissan",
-  "model": "sentra",
-  "condition": "https://schema.org/UsedCondition",
-  "image_url": "https://ymimg1.b8cdn.com/resized/used_car/2026/3/14/2097481/pictures/16369478/webp_listing_main_IMG_20260304_115237.jpg_std.webp",
-  "images": [
-    "https://ymimg1.b8cdn.com/resized/used_car/2026/3/14/2097481/pictures/16369478/webp_listing_main_IMG_20260304_115237.jpg_std.webp"
-  ],
-  "source": "uae.yallamotor.com",
-  "source_page": "https://uae.yallamotor.com/used-cars?page=1",
-  "scraped_at": "2026-08-03T10:30:00.000Z"
+    "listing_id": 2149661,
+    "title": "Used Mercedes-Benz S-Class S500 2018",
+    "url": "https://uae.yallamotor.com/used-cars/mercedes-benz/s-class/2018/used-mercedes-benz-s-class-2018-ajman-2149661",
+    "price_aed": 96000,
+    "price_text": "AED 96000",
+    "currency": "AED",
+    "price_rating": "Hot Deal",
+    "price_valid_until": "2027-12-31",
+    "availability": "InStock",
+    "year": 2018,
+    "mileage_km": 151000,
+    "city": "Ajman",
+    "fuel_type": "Petrol",
+    "transmission": "Automatic",
+    "regional_specs": "Korean Specs",
+    "body_style": "Sedan",
+    "drive_type": "Rear-wheel drive",
+    "color": "Black",
+    "number_of_doors": 4,
+    "engine_displacement_cc": 4663,
+    "condition": "UsedCondition",
+    "featured": true,
+    "photos_count": 13,
+    "make": "mercedes-benz",
+    "model": "s-class",
+    "description": "Used Mercedes-Benz S-Class 2018 for sale in Ajman: AED 96,000, 151,000 km, Automatic, Korean Specs.",
+    "image_url": "https://ymimg1.b8cdn.com/resized/used_car/2026/10/22/2149661/pictures/17245895/listing_main_mercedes-benz_s-class_2018_2149661.jpg",
+    "images": [
+        "https://ymimg1.b8cdn.com/resized/used_car/2026/10/22/2149661/pictures/17245895/listing_main_mercedes-benz_s-class_2018_2149661.jpg",
+        "https://ymimg1.b8cdn.com/resized/used_car/2026/10/22/2149661/pictures/17245888/listing_main_mercedes-benz_s-class_2018_2149661.jpg"
+    ],
+    "source": "uae.yallamotor.com",
+    "source_page": "https://uae.yallamotor.com/used-cars?page=1",
+    "scraped_at": "2026-10-29T06:17:20.735Z"
 }
 ```
 
+City, drive type, doors, engine size, seating capacity, and the full gallery come from individual listing pages, so they appear when `collectDetails` is enabled. The default listing-page run still provides the core price, mileage, specification, and image fields.
+
 ## Tips for Best Results
 
-- **Start with small runs** - Test with `results_wanted: 20` and `max_pages: 2-3` first, then increase the limits after checking the output shape.
-- **Use filtered URLs** - For focused collections, apply filters on YallaMotor first, then copy the full public used-cars URL into `startUrl`.
-- **Keep runs efficient** - Listings are read straight from search result pages, so you can raise `results_wanted` and `max_pages` without a large slowdown.
-- **About vehicle images** - Each record includes the image URLs published on the listing page (a primary image per listing). Multi-photo galleries that appear only on individual listing pages are not collected, which keeps runs fast.
-- **Expect optional fields** - YallaMotor listings do not all publish the same details. A missing field means the source listing did not provide that value.
-- **Schedule recurring runs** - Save a stable URL and schedule the Actor to create regular inventory and price snapshots.
-- **Report source changes** - Public listing pages can change. If a saved run stops returning expected fields, report the issue through the Actor's Issues tab with the affected public URL.
+- **Start small** - Test with `results_wanted: 20` and `max_pages: 2`, then raise the limits after checking the output.
+- **Use filtered URLs** - Apply filters on YallaMotor first and copy the full public URL. The Actor keeps those filters and only adds the page parameter.
+- **Enable details only when needed** - Full details and galleries add one request per listing. Leave the option off for large price snapshots.
+- **Expect optional fields** - YallaMotor listings do not all publish the same details. A missing field usually means the source listing did not provide it.
+- **Check the country host** - Use `uae`, `egypt`, `ksa`, `qatar`, `kuwait`, `oman`, or `bahrain` in the URL.
+- **Keep output clean** - Empty values are removed, and duplicate listing IDs are skipped across pages.
+- **Report source changes** - Public pages can change. If a saved URL stops returning the fields you expect, report it through the Actor Issues tab with the affected URL.
 
 ## Integrations
 
-- **Google Sheets** - Export vehicle listings for price comparisons, market summaries, and team review.
+- **Google Sheets** - Export vehicle listings for price comparisons and team review.
 - **Airtable** - Build searchable used-car inventory databases.
-- **Webhooks** - Send completed run data to a downstream application or alerting workflow.
+- **Webhooks** - Send completed run data to an alerting or reporting workflow.
 - **Make or Zapier** - Add new listing records to no-code automations.
 - **Apify API** - Retrieve datasets programmatically for dashboards, databases, and AI agents.
-- **CSV, Excel, JSON, and XML** - Download the dataset in a format suitable for analysis, reporting, or data exchange.
+- **CSV, Excel, JSON, and XML** - Download the dataset in a format that fits your tools.
 
 ## Frequently Asked Questions
 
-### What happens if YallaMotor blocks a run?
+### What happens if YallaMotor blocks a request?
 
-The Actor automatically recovers from temporary blocks and rotates its request identity. Apify residential proxy is enabled by default for stable access. If a listing page remains inaccessible, the run fails with an explanatory log instead of reporting a successful empty dataset, and listings saved before the failure remain in the dataset. Residential proxy traffic may incur additional charges.
+The Actor retries temporary blocks with a different request identity and a short backoff. It also remembers the identity that worked most recently. If every attempt fails, the run exits with an explanatory log instead of saving an empty dataset. Listings saved before the failure remain in the dataset.
 
-### Can I export YallaMotor data to CSV or Excel?
+### Does the Actor support countries outside the UAE?
 
-Yes. Apify datasets can be downloaded in CSV, Excel, JSON, XML, and other supported formats after the run completes.
-
-### How many listings can I collect?
-
-You can collect as many as are available through pagination. Use `results_wanted` to set the collection target and `max_pages` as a safety cap on the number of listing pages scanned.
+Yes. It supports UAE, Egypt, Saudi Arabia, Qatar, Kuwait, Oman, and Bahrain YallaMotor marketplaces. Use the matching country host in `startUrl`.
 
 ### Can I scrape filtered listing pages?
 
-Yes. Set `startUrl` to any YallaMotor used-cars listing URL, including city, make, model, price, and year filter pages.
-
-### Does the Actor support both UAE and Egypt?
-
-Yes. The Actor works with `uae.yallamotor.com` and `egypt.yallamotor.com`. Use the matching used-cars URL as `startUrl`.
+Yes. Set `startUrl` to any public YallaMotor used-cars URL, including city, make, model, price, year, and body-style filter pages.
 
 ### Why are some fields missing from some records?
 
-YallaMotor listings do not all publish the same details. Empty and placeholder values are removed from output, so a missing field usually means the source listing did not provide that value.
+YallaMotor listings do not all publish the same details. Empty and placeholder values are removed, so a missing field usually means the source listing did not provide that value.
 
-### Can I run YallaMotor Used Cars Scraper on a schedule?
+### How many images does each record include?
 
-Yes. Create an Apify schedule for the Actor to refresh your vehicle dataset hourly, daily, weekly, or at another interval.
+The default run includes the images published on the listing page. With `collectDetails` enabled, the Actor adds the full gallery and keeps up to 30 images per car.
+
+### Can I collect full specifications without the photo gallery?
+
+The `collectDetails` option adds specifications and gallery images together. If you only need the core fields, leave it off.
+
+### Can I export the data to CSV or Excel?
+
+Yes. Apify datasets can be downloaded in CSV, Excel, JSON, XML, and other supported formats after the run finishes.
+
+### Can I run the Actor on a schedule?
+
+Yes. Create an Apify schedule to refresh the dataset hourly, daily, weekly, or at another interval.
 
 ### Is this Actor suitable for non-technical users?
 
-Yes. Paste a used-cars URL into the input form, choose a listing limit, run the Actor, and download the completed dataset without writing code.
+Yes. Paste a used-cars URL, choose a listing limit, run the Actor, and download the dataset without writing code.
 
 ### Is it legal to scrape YallaMotor?
 
@@ -227,8 +287,8 @@ Collecting public web data can be lawful, but you are responsible for complying 
 
 - [Cars.com Scraper](https://apify.com/shahidirfan/cars-com-scraper) - Collect vehicle listings, prices, mileage, VINs, dealer details, and images from Cars.com.
 - [Bid.cars Scraper](https://apify.com/shahidirfan/bid-cars-scraper) - Collect auction vehicle listings, lot details, damage information, bids, and images from Bid.cars.
-- [Cinch.co.uk Vehicle Scraper](https://apify.com/shahidirfan/cinch-co-uk-vehicle-scraper) - Extract UK used car listings with prices, mileage, specifications, and finance data from Cinch.co.uk.
-- [Copart Vehicle Auction Scraper](https://apify.com/shahidirfan/copart-vehicle-auction-scraper) - Collect Copart vehicle auction listings with VINs, bids, lot details, damage, locations, and images.
+- [Cinch.co.uk Vehicle Scraper](https://apify.com/shahidirfan/cinch-co-uk-vehicle-scraper) - Extract UK used-car listings with prices, mileage, specifications, and finance data from Cinch.co.uk.
+- [Copart Vehicle Auction Scraper](https://apify.com/shahidirfan/copart-vehicle-auction-scraper) - Collect Copart auction listings with VINs, bids, lot details, damage, locations, and images.
 
 ## Support
 
@@ -236,4 +296,4 @@ For issues, feature requests, or custom Actor work, use the Issues tab on the Ac
 
 ## Legal Notice
 
-YallaMotor Used Cars Scraper is intended for legitimate collection of publicly available vehicle-listing data. Users are responsible for complying with applicable laws, YallaMotor terms, and privacy requirements when collecting, storing, sharing, or using data.
+YallaMotor Used Cars Scraper is intended for legitimate collection of publicly available vehicle-listing data. Users are responsible for complying with applicable laws, YallaMotor terms, and privacy requirements when collecting, storing, sharing, or using the data.
