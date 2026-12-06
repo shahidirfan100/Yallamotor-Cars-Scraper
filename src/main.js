@@ -895,18 +895,21 @@ const enrichRecordsWithDetails = async (records, session) => {
     const merged = await mapWithConcurrency(records, DETAIL_CONCURRENCY, async (record) => {
         if (!record.url) return record;
         try {
-            const fetched = await fetchWithRecovery({
+            let detail;
+            await fetchWithRecovery({
                 url: record.url,
                 session,
                 context: `listing ${record.listing_id}`,
                 attempts: DETAIL_ATTEMPTS,
-                validate: (body) => /"@type"\s*:\s*(?:"Car"|\[[^\]]*"Car")/i.test(body),
+                validate: (body) => {
+                    const product = extractDetailProduct(body);
+                    const images = extractGalleryImages(body, record.listing_id);
+                    detail = { product, images };
+                    return Boolean(product || images.length);
+                },
             });
-            const product = extractDetailProduct(fetched.body);
-            const images = extractGalleryImages(fetched.body, record.listing_id);
-            if (!product && !images.length) throw new Error('detail page did not expose car data');
             enriched++;
-            return mergeDetailData(record, { product, images });
+            return mergeDetailData(record, detail);
         } catch (error) {
             failed++;
             if (failed <= 3)
@@ -1031,6 +1034,7 @@ async function main() {
 export {
     buildPageUrl,
     createSession,
+    enrichRecordsWithDetails,
     extractDetailProduct,
     extractGalleryImages,
     extractListingsFromJsonLd,
