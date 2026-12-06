@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
+
+import * as cheerio from 'cheerio';
 
 import {
     buildPageUrl,
@@ -426,3 +430,48 @@ test('detail enrichment keeps a usable gallery when structured car data is absen
     assert.equal(result.records[0].title, 'Listing title');
     assert.deepEqual(result.records[0].images, [url]);
 });
+
+for (const [input, wanted, pages] of [
+    [{}, 20, 1],
+    [{ startUrl: 'https://ksa.yallamotor.com/used-cars?price_max=50000', results_wanted: 2 }, 2, 1],
+    [{ results_wanted: 100, max_pages: 5 }, 100, 5],
+]) {
+    test(`YallaMotor saves ${wanted} unique listings across ${pages} page(s)`, async () => {
+        const raw = readFileSync(new URL('./src/main.js', import.meta.url), 'utf8');
+        const program = raw.slice(0, raw.indexOf('\nexport {')).replace(/^import .*;\r?\n/gm, '');
+        const requests = [];
+        const records = [];
+        await vm.runInNewContext(`(async () => { ${program}; await main(); })()`, {
+            Actor: { getInput: async () => input, isAtHome: () => false, getValue: async () => null, setValue: async () => {} },
+            Dataset: { pushData: async (items) => records.push(...items) },
+            Impit: class {
+                async fetch(url) {
+                    const request = new URL(url);
+                    requests.push(request);
+                    const page = Number(request.searchParams.get('page'));
+                    const ids = Array.from({ length: 25 }, (_, index) => 2100000 + ((page - 1) * 24) + index);
+                    const body = script({
+                        '@type': 'ItemList',
+                        itemListElement: ids.map((id) => ({
+                            item: { ...product, url: `${request.origin}/used-cars/nissan/fixture-${id}`, name: `Car ${id}` },
+                        })),
+                    });
+                    return { status: 200, headers: new Headers(), text: async () => body };
+                }
+            },
+            log: { info() {}, warning() {} },
+            randomUUID,
+            cheerio,
+            URL,
+            Headers,
+        });
+        assert.equal(records.length, wanted);
+        assert.equal(new Set(records.map((record) => record.listing_id)).size, wanted);
+        assert.equal(requests.length, pages);
+        assert.deepEqual(requests.map((request) => Number(request.searchParams.get('page'))), Array.from({ length: pages }, (_, i) => i + 1));
+        if (input.startUrl) {
+            assert.ok(requests.every((request) => request.hostname === 'ksa.yallamotor.com'));
+            assert.ok(requests.every((request) => request.searchParams.get('price_max') === '50000'));
+        }
+    });
+}
