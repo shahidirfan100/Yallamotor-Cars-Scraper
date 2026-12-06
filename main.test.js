@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
     buildPageUrl,
     createSession,
+    enrichRecordsWithDetails,
     extractDetailProduct,
     extractGalleryImages,
     extractListingsFromJsonLd,
@@ -402,4 +403,26 @@ test('Docker production install receives a synchronized dependency lockfile', ()
     for (const dependency of Object.keys(wasmRuntime.dependencies)) {
         assert.ok(lock.packages[`node_modules/${dependency}`], `Missing cross-platform lock entry: ${dependency}`);
     }
+});
+
+test('detail enrichment accepts Product structured data without requiring Car', async () => {
+    const record = { listing_id: 2130608, url: product.url, title: 'Listing title' };
+    const body = script({ ...product, '@type': 'Product', name: 'Detail title' });
+    const session = { fetch: async () => ({ res: { status: 200, headers: {} }, body }) };
+    const result = await enrichRecordsWithDetails([record], session);
+    assert.equal(result.enriched, 1);
+    assert.equal(result.failed, 0);
+    assert.equal(result.records[0].title, 'Detail title');
+});
+
+test('detail enrichment keeps a usable gallery when structured car data is absent', async () => {
+    const url = 'https://ymimg1.b8cdn.com/resized/used_car/2026/6/8/2115949/pictures/1/listing_main_x.jpg';
+    const record = { listing_id: 2115949, url: product.url, title: 'Listing title' };
+    const body = `<img src="${url}">`;
+    const session = { fetch: async () => ({ res: { status: 200, headers: {} }, body }) };
+    const result = await enrichRecordsWithDetails([record], session);
+    assert.equal(result.enriched, 1);
+    assert.equal(result.failed, 0);
+    assert.equal(result.records[0].title, 'Listing title');
+    assert.deepEqual(result.records[0].images, [url]);
 });
