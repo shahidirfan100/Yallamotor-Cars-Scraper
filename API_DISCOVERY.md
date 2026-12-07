@@ -138,6 +138,8 @@ A detail page returns:
 
 The gallery is not in the JSON-LD image field, which usually holds one image. The flight payload holds the full set, as do the listing cards. The actor reads `slideshow_picture` from the detail flight object, falls back to the escaped payload, and keeps up to 30 unique images. Detail failures keep the listing-level record intact.
 
+The same detail URL with `RSC: 1` returns the flight stream only: 353 KB instead of 790 KB on 2026-12-07, with the same car object and no JSON-LD. The actor requests that form first and falls back to full HTML when the response has no car data.
+
 Only the published `accident_history` value `0` is mapped to `No accidents`. Other codes were not observed, so they are left out rather than guessed.
 
 ## Parser fallback chain
@@ -157,6 +159,8 @@ A page is accepted only when it contains a listing marker (`ItemList`, `Product`
 - Rotation: after a block or network error, try the highest priority profile that has not been tried in this run. A stale start profile therefore falls back to `okhttp4` immediately.
 - Quarantine: only TLS handshake failures remove a profile for the rest of the run.
 - Proxy: one sticky session ID per request identity. Rotation requests a new session for residential or custom proxy configurations. Unblocker requests omit the session ID.
+- Detail requests ask for the flight-only response (`RSC: 1`), about half the size of the full page. A response without car data falls back to the full HTML once.
+- Concurrency: 10 detail requests at a time. The next listing page is fetched while the current page's details run.
 - Retry budget: 8 attempts for listing pages, 3 for detail pages. Delays honor `Retry-After` and are capped at 15 seconds.
 - Persisted identity: the last successful profile is stored under the `request-profile` key and tried first on the next run when available.
 - Redirects: up to 4 manual hops.
@@ -174,12 +178,22 @@ A page is accepted only when it contains a listing marker (`ItemList`, `Product`
 
 ## Verified runs
 
+- 2026-12-07: build 1.1.4, cloud run `16cgZ4NYGszisqpmc` on the Egypt marketplace collected 60 listings with details in 27 seconds, `SUCCEEDED`.
+- 2026-12-07: local runs with details on collected 60 listings in 13 seconds (direct connection), including features, view count, area, and history labels.
 - 2026-12-07: build 1.1.3 with the priority profile start check, cloud run `b8ddFjTSWYUkRU1lZ` finished `SUCCEEDED` with 10 records, no retries.
 - 2026-12-07: build 1.1.1 on `just_martin/yallamotor-cars-scraper`, cloud run `tqMgTvdRDLfyjuezQ` finished `SUCCEEDED` with 10 records from one listing page in about 3 seconds, default input.
 - 2026-12-07: local run with `collectDetails` enabled saved 5 records, then 3 records, with features, view count, history labels, area, and country code.
 - 2026-12-07: local run without details saved 8 records from a Toyota filtered URL, including dealer, gallery, posted date, and badges.
 
 ## Failure log
+
+### 2026-12-07 - detail collection was the slow path
+
+Symptom: a 200-listing run with `collectDetails` on took about 3m44s, roughly 28 to 50 seconds per listing page.
+
+Cause: each detail request downloaded the full 790 KB page, details ran 4 at a time, and every listing page waited for its details before the next page was fetched.
+
+Fix: detail requests now ask for the flight-only response (`RSC: 1`), 353 KB with the same car object. Concurrency is 10 and the next listing page is prefetched while the current page's details run. A 60-listing cloud run with details finished in 27 seconds. A detail response without car data falls back to full HTML once, tracked by `recovery passes request headers` and `raw flight responses...` in `main.test.js`.
 
 ### 2026-12-07 - listing flight payload was unparsed
 

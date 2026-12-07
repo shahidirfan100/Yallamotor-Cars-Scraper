@@ -62,7 +62,8 @@ const PROFILE_POOL = [
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 8;
 const DETAIL_ATTEMPTS = 3;
-const DETAIL_CONCURRENCY = 4;
+const DETAIL_CONCURRENCY = 10;
+const DETAIL_HEADERS = [['rsc', '1']];
 const MAX_REDIRECTS = 4;
 const MAX_IMAGES = 30;
 const MAX_RETRY_DELAY_MS = 15_000;
@@ -265,16 +266,18 @@ const loadListingDom = (htmlText) => {
 
 // Listing and detail pages carry a Next.js flight payload with the full car object,
 // including values the JSON-LD and DOM omit (dealer, gallery, features, stats).
-const parseFlightRows = (htmlText) => {
+const parseFlightRows = (htmlText, raw = false) => {
     const chunks = [];
-    for (const match of String(htmlText).matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)) {
-        try {
-            chunks.push(JSON.parse(match[1]));
-        } catch {
-            // A chunk that is not a JSON string is not part of the payload.
+    if (!raw) {
+        for (const match of String(htmlText).matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)) {
+            try {
+                chunks.push(JSON.parse(match[1]));
+            } catch {
+                // A chunk that is not a JSON string is not part of the payload.
+            }
         }
     }
-    const flight = Buffer.from(chunks.join(''), 'utf8');
+    const flight = Buffer.from(raw ? String(htmlText) : chunks.join(''), 'utf8');
     const rows = new Map();
     let pos = 0;
 
@@ -364,7 +367,8 @@ const resolveFlightValue = (rows, value, depth = 0, seen = new Set()) => {
 };
 
 const parseFlightListings = (htmlText) => {
-    const rows = parseFlightRows(htmlText);
+    const html = String(htmlText);
+    const rows = html.includes('self.__next_f.push') ? parseFlightRows(html) : parseFlightRows(html, true);
     const byId = new Map();
     const queue = [...rows.values()];
 
@@ -764,6 +768,7 @@ const extractListingsFromJsonLd = (payload, sourceUrl) => {
 
 const hasListingStructure = (body) =>
     /"@type"\s*:\s*(?:"ItemList"|\[[^\]]*"Product")|data-ad-id=|href="[^"]*\/used-cars\//i.test(String(body));
+const hasDetailStructure = (body) => /"@type"\s*:\s*(?:"Car"|\[[^\]]*"Car")|"km_driven"\s*:/i.test(String(body));
 const hasNoResultsMarker = (body) =>
     /no (?:cars|listings|results) (?:found|match)|0 (?:cars|listings|results)|did not match any/i.test(String(body));
 
@@ -1039,11 +1044,14 @@ const createSession = (
             quarantined.add(profile);
             return true;
         },
-        async fetch(url, timeout = REQUEST_TIMEOUT_MS) {
+        async fetch(url, requestHeaders, timeout = REQUEST_TIMEOUT_MS) {
             const activeClient = await getClient();
             let currentUrl = url;
             for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-                const response = await activeClient.fetch(currentUrl, { timeout });
+                const response = await activeClient.fetch(
+                    currentUrl,
+                    requestHeaders ? { timeout, headers: requestHeaders } : { timeout },
+                );
                 const body = await response.text();
                 const headers = toHeaderRecord(response.headers);
                 const location = getHeaderValue(headers, 'location');
@@ -1071,6 +1079,7 @@ const fetchWithRecovery = async ({
     context,
     timeout = REQUEST_TIMEOUT_MS,
     attempts = MAX_ATTEMPTS,
+    headers,
     validate,
 }) => {
     let lastReason = 'unknown failure';
@@ -1079,7 +1088,7 @@ const fetchWithRecovery = async ({
     for (let attempt = 1; attempt <= attempts; attempt++) {
         let result;
         try {
-            result = await session.fetch(url, timeout);
+            result = await session.fetch(url, headers, timeout);
         } catch (error) {
             lastReason = shortError(error);
             session.quarantine?.(error);
@@ -1153,17 +1162,27 @@ const enrichRecordsWithDetails = async (records, session) => {
 
     const merged = await mapWithConcurrency(records, DETAIL_CONCURRENCY, async (record) => {
         if (!record.url) return record;
-        try {
-            const fetched = await fetchWithRecovery({
+        const context = `listing ${record.listing_id}`;
+        const fetchDetail = (headers) =>
+            fetchWithRecovery({
                 url: record.url,
                 session,
-                context: `listing ${record.listing_id}`,
+                context,
                 attempts: DETAIL_ATTEMPTS,
-                validate: (body) => /"@type"\s*:\s*(?:"Car"|\[[^\]]*"Car")/i.test(body) || /"km_driven"\s*:/.test(body),
+                headers,
+                validate: hasDetailStructure,
             });
-            const product = extractDetailProduct(fetched.body);
+        try {
+            // The flight-only response is about half the size of the full page.
+            let fetched = await fetchDetail(DETAIL_HEADERS);
+            let product = extractDetailProduct(fetched.body);
+            let flight = parseFlightListings(fetched.body).get(record.listing_id) || {};
+            if (!product && !flight.complete_url) {
+                fetched = await fetchDetail(undefined);
+                product = extractDetailProduct(fetched.body);
+                flight = parseFlightListings(fetched.body).get(record.listing_id) || {};
+            }
             const images = extractGalleryImages(fetched.body, record.listing_id);
-            const flight = parseFlightListings(fetched.body).get(record.listing_id) || {};
             if (!product && !images.length && !flight.complete_url) {
                 throw new Error('detail page did not expose car data');
             }
@@ -1232,14 +1251,13 @@ async function main() {
             `Start | target=${resultsWanted} | pages<=${maxPages} | details=${collectDetails ? 'on' : 'off'} | host=${new URL(startUrl).hostname} | profile=${session.profile}`,
         );
 
+        let nextPage;
         for (let page = 1; page <= maxPages && totalSaved < resultsWanted; page++) {
             const pageUrl = buildPageUrl(startUrl, page);
-            const fetched = await fetchWithRecovery({
-                url: pageUrl,
-                session,
-                context: `page ${page}`,
-                validate: hasListingStructure,
-            });
+            const fetched = await (nextPage?.page === page
+                ? nextPage.promise
+                : fetchWithRecovery({ url: pageUrl, session, context: `page ${page}`, validate: hasListingStructure }));
+            nextPage = undefined;
 
             if (page === 1) await saveProfile(session);
 
@@ -1273,6 +1291,18 @@ async function main() {
                 continue;
             }
             duplicatePages = 0;
+
+            // Start the next listing page while this page's detail requests are still running.
+            if (collectDetails && page < maxPages && totalSaved + unique.length < resultsWanted) {
+                const promise = fetchWithRecovery({
+                    url: buildPageUrl(startUrl, page + 1),
+                    session,
+                    context: `page ${page + 1}`,
+                    validate: hasListingStructure,
+                });
+                promise.catch(() => {});
+                nextPage = { page: page + 1, promise };
+            }
 
             const batch = collectDetails ? (await enrichRecordsWithDetails(unique, session)).records : unique;
 

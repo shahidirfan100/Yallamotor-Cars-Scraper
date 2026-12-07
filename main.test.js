@@ -188,6 +188,24 @@ test('detail product and escaped hydration gallery are parsed', () => {
     assert.deepEqual(merged.images, images);
 });
 
+test('raw flight responses from the detail request are parsed without the script wrapper', () => {
+    const raw = `1:{"ad_id":2130608,"km_driven":100000,"complete_url":"/used-cars/x","stats":{"views":5}}\n`;
+    const flights = parseFlightListings(raw);
+    assert.equal(flights.get(2130608).stats.views, 5);
+});
+
+test('recovery passes request headers to the session', async () => {
+    const calls = [];
+    const session = {
+        fetch: async (...args) => {
+            calls.push(args);
+            return response(200, 'ok');
+        },
+    };
+    await fetchWithRecovery({ url: source, session, context: 'detail', headers: [['rsc', '1']] });
+    assert.deepEqual(calls[0][1], [['rsc', '1']]);
+});
+
 test('response headers are readable from objects, arrays, and Headers', () => {
     assert.equal(getHeaderValue({ 'Retry-After': '2' }, 'retry-after'), '2');
     assert.equal(getHeaderValue([['retry-after', '3']], 'retry-after'), '3');
