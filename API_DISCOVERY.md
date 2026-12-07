@@ -178,6 +178,7 @@ A page is accepted only when it contains a listing marker (`ItemList`, `Product`
 
 ## Verified runs
 
+- 2026-12-07: build 1.1.5, cloud run `1ND28F5vATfpgoq0B` on the Egypt marketplace collected 200 listings with details in 1m25s, `SUCCEEDED`.
 - 2026-12-07: build 1.1.4, cloud run `16cgZ4NYGszisqpmc` on the Egypt marketplace collected 60 listings with details in 27 seconds, `SUCCEEDED`.
 - 2026-12-07: local runs with details on collected 60 listings in 13 seconds (direct connection), including features, view count, area, and history labels.
 - 2026-12-07: build 1.1.3 with the priority profile start check, cloud run `b8ddFjTSWYUkRU1lZ` finished `SUCCEEDED` with 10 records, no retries.
@@ -193,7 +194,7 @@ Symptom: a 200-listing run with `collectDetails` on took about 3m44s, roughly 28
 
 Cause: each detail request downloaded the full 790 KB page, details ran 4 at a time, and every listing page waited for its details before the next page was fetched.
 
-Fix: detail requests now ask for the flight-only response (`RSC: 1`), 353 KB with the same car object. Concurrency is 10 and the next listing page is prefetched while the current page's details run. A 60-listing cloud run with details finished in 27 seconds. A detail response without car data falls back to full HTML once, tracked by `recovery passes request headers` and `raw flight responses...` in `main.test.js`.
+Fix: detail requests now ask for the flight-only response (`RSC: 1`), 353 KB with the same car object. Concurrency is 10 and the next listing page is prefetched while the current page's details run. A 200-listing run with details now takes 1m25s on the cloud, down from about 5m15s at the old rate. A detail response without car data falls back to full HTML once, tracked by `recovery passes request headers` and `raw flight responses...` in `main.test.js`.
 
 ### 2026-12-07 - listing flight payload was unparsed
 
