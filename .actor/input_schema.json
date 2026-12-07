@@ -15,7 +15,7 @@
         "collectDetails": {
             "title": "Collect full listing details",
             "type": "boolean",
-            "description": "Open each listing to add accurate city, drive type, doors, engine size, seating capacity, and the full photo gallery. This is slower and uses more requests.",
+            "description": "Open each listing to add its features list, view count, service and accident history, warranty flag, area, country code, last updated date, and a higher resolution gallery. This adds one request per listing and is slower.",
             "editor": "checkbox",
             "default": false
         },

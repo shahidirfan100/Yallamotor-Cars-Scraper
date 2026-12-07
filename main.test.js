@@ -13,9 +13,11 @@ import {
     isChallenge,
     mergeDetailData,
     normalizeStartUrl,
+    parseFlightListings,
     parseLimit,
     positiveInteger,
     retryDelay,
+    toIsoDate,
 } from './src/main.js';
 
 const source = 'https://uae.yallamotor.com/used-cars?page=1';
@@ -345,6 +347,14 @@ test('rotation returns to the highest-priority untried profile after a stale sta
     assert.deepEqual(browserCalls, ['okhttp4']);
 });
 
+test('a saved profile outside the verified set is skipped in favour of a passing profile', () => {
+    const session = createSession(undefined, {
+        profileOrder: ['okhttp4', 'chrome100'],
+        startProfile: 'chrome100',
+    });
+    assert.equal(session.profile, 'okhttp4');
+});
+
 test('failed proxy acquisition is retried with the same session identity', async () => {
     const ids = [];
     const proxy = {
@@ -376,7 +386,10 @@ test('active schema, runtime defaults, and HTTP client stay consistent', () => {
     assert.deepEqual(schema.properties.proxyConfiguration.default.apifyProxyGroups, ['RESIDENTIAL']);
     assert.ok(docker.includes('apify/actor-node:22'));
     assert.ok(docker.includes("import('impit')"));
-    assert.equal(pkg.dependencies.impit, '^0.14.7');
+    const impitVersion = pkg.dependencies.impit.replace(/^\^/, '').split('.').map(Number);
+    const [impitMajor, impitMinor, impitPatch] = impitVersion;
+    // 0.14.7 is the first release that accepts the ios18 profile.
+    assert.ok(impitMajor > 0 || impitMinor > 14 || (impitMinor === 14 && impitPatch >= 7));
     assert.equal('patchright' in pkg.dependencies, false);
     assert.equal('playwright' in pkg.dependencies, false);
     const main = readFileSync(new URL('./src/main.js', import.meta.url), 'utf8');
@@ -402,4 +415,178 @@ test('Docker production install receives a synchronized dependency lockfile', ()
     for (const dependency of Object.keys(wasmRuntime.dependencies)) {
         assert.ok(lock.packages[`node_modules/${dependency}`], `Missing cross-platform lock entry: ${dependency}`);
     }
+});
+
+const flightPage = (rows) => {
+    const payload = rows.map(([id, body]) => `${id}:${JSON.stringify(body)}`).join('\n');
+    return `<script>self.__next_f.push([1,${JSON.stringify(payload)}])</script>`;
+};
+
+const listingHtml = (flightRows) =>
+    [
+        script({
+            '@type': 'ItemList',
+            itemListElement: [
+                {
+                    '@type': 'ListItem',
+                    item: {
+                        ...product,
+                        '@type': ['Product', 'Car'],
+                    },
+                },
+            ],
+        }),
+        flightPage(flightRows),
+    ].join('');
+
+test('flight payload resolves shared references and keeps the richest card shape', () => {
+    const html = flightPage([
+        [
+            '7e',
+            [
+                '$',
+                '$L',
+                null,
+                {
+                    cars: [
+                        {
+                            ad_id: 2130608,
+                            km_driven: 100000,
+                            complete_url: '/used-cars/nissan/sentra/2014/used-nissan-sentra-dubai-2130608',
+                            transmission_type: 'Automatic',
+                            engine_cc: 0,
+                            seats: 0,
+                            doors: '4',
+                            cylinders: '4',
+                            auto_company: '$7e:props:cars:1:auto_company',
+                            gallery: '$8:gallery',
+                        },
+                        { auto_company: { name: 'Alba Cars', slug: 'alba-cars-3488' } },
+                    ],
+                },
+            ],
+        ],
+        [
+            '8',
+            { gallery: ['https://ymimg1.b8cdn.com/resized/used_car/2026/12/1/2130608/pictures/1/listing_main_1.jpg'] },
+        ],
+    ]);
+
+    const flights = parseFlightListings(html);
+    const flight = flights.get(2130608);
+    assert.equal(flight.auto_company.name, 'Alba Cars');
+    assert.equal(flight.gallery.length, 1);
+    assert.equal(flight.transmission_type, 'Automatic');
+});
+
+test('listing flight data adds dealer, seller, gallery, and listing metadata without detail visits', () => {
+    const html = listingHtml([
+        [
+            '7e',
+            [
+                '$',
+                '$L',
+                null,
+                {
+                    cars: [
+                        {
+                            ad_id: 2130608,
+                            km_driven: 100000,
+                            complete_url: '/used-cars/nissan/sentra/2014/used-nissan-sentra-dubai-2130608',
+                            price: 12000,
+                            currency: 'AED',
+                            year: 2014,
+                            drive_type: 'Front Wheel Drive',
+                            doors: '4',
+                            seats: 5,
+                            cylinders: '4',
+                            engine_cc: '1600',
+                            interior_color: 'Beige',
+                            transmission_type: 'Automatic',
+                            fuel_type: 'Petrol',
+                            body_style: 'Sedan',
+                            exterior_color: 'White',
+                            regional_specs: 'GCC Specs',
+                            version: { title: '1.6 S' },
+                            seller_phone: '+971500000000',
+                            whatsapp_number: '+971500000001',
+                            subtitle: 'Single owner, full service history',
+                            created_at: '10/14/26',
+                            status: 'active',
+                            pricing_hidden: false,
+                            emi_price: 850,
+                            show_emi_price: true,
+                            pictures_count: 12,
+                            is_certified: false,
+                            is_featured: true,
+                            auto_company: { name: 'Alba Cars', slug: 'alba-cars-3488' },
+                            selected_badges: [{ badge: 'Low mileage' }, { badge: 'Financing Available' }],
+                            video_url: 'https://ymimg1.b8cdn.com/uploads/video/used_car/2130608.mp4',
+                            gallery: [
+                                'https://ymimg1.b8cdn.com/resized/used_car/2026/12/1/2130608/pictures/1/listing_main_1.jpg',
+                                'https://ymimg1.b8cdn.com/resized/used_car/2026/12/1/2130608/pictures/2/listing_main_2.jpg',
+                            ],
+                        },
+                    ],
+                },
+            ],
+        ],
+    ]);
+
+    const record = extractListingsFromJsonLd(html, source)[0];
+    assert.equal(record.dealer_name, 'Alba Cars');
+    assert.equal(record.seller_phone, '+971500000000');
+    assert.equal(record.whatsapp_number, '+971500000001');
+    assert.equal(record.trim, '1.6 S');
+    assert.equal(record.interior_color, 'Beige');
+    assert.equal(record.drive_type, 'Front-wheel drive');
+    assert.equal(record.number_of_doors, 4);
+    assert.equal(record.seating_capacity, 5);
+    assert.equal(record.engine_displacement_cc, 1600);
+    assert.equal(record.monthly_payment, 850);
+    assert.equal(record.posted_date, '2026-10-14');
+    assert.equal(record.photos_count, 12);
+    assert.equal(record.financing_available, true);
+    assert.equal(record.badges.includes('Low mileage'), true);
+    assert.equal(record.video_url, 'https://ymimg1.b8cdn.com/uploads/video/used_car/2130608.mp4');
+    assert.deepEqual(record.images, [
+        'https://ymimg1.b8cdn.com/resized/used_car/2026/12/1/2130608/pictures/1/listing_main_1.jpg',
+        'https://ymimg1.b8cdn.com/resized/used_car/2026/12/1/2130608/pictures/2/listing_main_2.jpg',
+    ]);
+});
+
+test('detail flight data adds features, views, history, and area', () => {
+    const flight = {
+        complete_url: '/used-cars/nissan/sentra/2014/used-nissan-sentra-dubai-2130608',
+        features: [{ name: 'Airbags' }, { name: 'Cruise Control' }],
+        stats: { views: 46 },
+        updated_at: '2026-12-07T10:03:38+00:00',
+        warranty: false,
+        service_history: false,
+        accident_history: 0,
+        interior_color: 'Beige',
+        location: { city: { title: 'Dubai' }, area: { title: 'Dubai Land' } },
+        seller: { name: 'Ali', phone: '+971500000000' },
+        auto_company: { name: 'Alba Cars', slug: 'alba-cars-3488' },
+        version: { title: '1.6 S' },
+    };
+
+    const merged = mergeDetailData({ listing_id: 2130608, url: product.url }, { product, images: [], flight });
+    assert.deepEqual(merged.features, ['Airbags', 'Cruise Control']);
+    assert.equal(merged.views, 46);
+    assert.equal(merged.last_updated, '2026-12-07T10:03:38+00:00');
+    assert.equal(merged.service_history, 'Not available');
+    assert.equal(merged.accident_history, 'No accidents');
+    assert.equal(merged.area, 'Dubai Land');
+    assert.equal(merged.seller_name, 'Ali');
+    assert.equal(merged.dealer_name, 'Alba Cars');
+    assert.equal(merged.trim, '1.6 S');
+    assert.equal(merged.warranty_available, undefined);
+});
+
+test('source dates convert from the published month/day/year format', () => {
+    assert.equal(toIsoDate('10/14/26'), '2026-10-14');
+    assert.equal(toIsoDate('12/03/26'), '2026-12-03');
+    assert.equal(toIsoDate('2026-10-14'), undefined);
+    assert.equal(toIsoDate(undefined), undefined);
 });

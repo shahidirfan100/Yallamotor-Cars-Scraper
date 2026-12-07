@@ -9,7 +9,7 @@ The Actor follows the filters already present in your URL, then paginates throug
 - **Build a usable vehicle dataset** - Replace manual copy-paste with consistent records you can search, compare, and export.
 - **Track prices and inventory** - Run the same filtered URL again to compare asking prices, mileage, and available stock over time.
 - **Cover multiple Gulf markets** - Use the UAE, Egypt, Saudi Arabia, Qatar, Kuwait, Oman, or Bahrain marketplace with the matching country URL.
-- **Choose your detail level** - Keep the default fast run from listing pages, or enable full details for accurate city, drive type, doors, engine size, seating capacity, and the complete photo gallery.
+- **Choose your detail level** - Keep the default fast run from listing pages, or enable full details for the feature list, view count, history labels, and a higher resolution gallery.
 - **Handle public site changes** - The Actor rotates request identities and retries temporary blocks on its own. If a page cannot be read, the run fails with a clear message instead of saving an empty dataset.
 - **Use Apify features** - Schedule recurring runs, connect webhooks, download CSV or Excel files, or read the dataset through the Apify API.
 
@@ -26,6 +26,9 @@ Each dataset item represents one used-car listing. Fields appear when YallaMotor
 | `price_text`             | Display price with the local currency code                   |
 | `currency`               | Currency code such as AED, EGP, SAR, QAR, KWD, BHD, or OMR   |
 | `price_rating`           | Deal label when YallaMotor shows one                         |
+| `posted_date`            | Date the listing was published, as `YYYY-MM-DD`              |
+| `monthly_payment`        | Estimated monthly payment when the source shows one          |
+| `status`                 | Listing status such as `active`                              |
 | `year`                   | Model year                                                   |
 | `mileage_km`             | Odometer reading in kilometers                               |
 | `city`                   | Listing city                                                 |
@@ -35,12 +38,35 @@ Each dataset item represents one used-car listing. Fields appear when YallaMotor
 | `body_style`             | Sedan, SUV, coupe, pickup, and similar body styles           |
 | `drive_type`             | Front-wheel, rear-wheel, all-wheel, or four-wheel drive      |
 | `color`                  | Exterior color                                               |
+| `interior_color`         | Interior color when published                                |
+| `trim`                   | Trim or version label such as `2.5L Premium (AWD)`           |
 | `number_of_doors`        | Number of doors                                              |
 | `number_of_cylinders`    | Cylinder count when the source publishes it                  |
 | `engine_displacement_cc` | Engine displacement in cubic centimeters                     |
 | `seating_capacity`       | Number of seats                                              |
 | `condition`              | Used or another published condition value                    |
 | `seller_type`            | Seller type when available                                   |
+| `seller_name`            | Seller name when published                                   |
+| `seller_phone`           | Seller phone number                                          |
+| `whatsapp_number`        | WhatsApp number when published                               |
+| `dealer_name`            | Dealer or showroom name                                      |
+| `dealer_slug`            | Dealer profile slug                                          |
+| `dealer_logo`            | Dealer logo URL                                              |
+| `dealer_address`         | Dealer address when details are enabled                      |
+| `subtitle`               | Seller headline shown above the description                  |
+| `badges`                 | Listing labels such as Featured, Urgent, or Low mileage      |
+| `warranty_available`     | Present as `true` when the listing advertises warranty       |
+| `financing_available`    | Present as `true` when financing is advertised               |
+| `inspected`              | Present as `true` when the car is marked inspected           |
+| `features`               | Feature list when details are enabled                        |
+| `views`                  | View count when details are enabled                          |
+| `service_history`        | Service history label when details are enabled               |
+| `accident_history`       | Accident history label when details are enabled              |
+| `area`                   | District or area when details are enabled                    |
+| `country_code`           | Country code when details are enabled                        |
+| `last_updated`           | Last update timestamp from the listing                       |
+| `video_url`              | Video URL when the listing has one                           |
+| `inspection_report_url`  | Inspection report link when the listing has one              |
 | `certified`              | Certification label when available                           |
 | `featured`               | Whether the listing is marked as featured                    |
 | `photos_count`           | Number of photos YallaMotor lists for the car                |
@@ -59,7 +85,7 @@ Each dataset item represents one used-car listing. Fields appear when YallaMotor
 2. Open YallaMotor and apply the country, city, make, model, price, year, or body-style filters you need.
 3. Copy the public used-cars URL from the address bar into `startUrl`.
 4. Set `results_wanted` for the number of listings and `max_pages` as a safety cap.
-5. Leave `collectDetails` off for a fast run, or turn it on for full specifications and galleries.
+5. Leave `collectDetails` off for a fast run, or turn it on for the feature list, view count, history labels, and higher resolution gallery.
 6. Run the Actor and review the dataset preview.
 7. Download the data or connect the dataset to your workflow.
 
@@ -67,54 +93,80 @@ For a first test, use the default UAE page with `results_wanted: 20` and `max_pa
 
 ## Input Parameters
 
-| Parameter            | Type    | Required | Default                                | Description                                                                                                                                          |
-| -------------------- | ------- | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `startUrl`           | String  | No       | `https://uae.yallamotor.com/used-cars` | Public YallaMotor used-cars URL. Any country, city, make, model, price, or body-style filters in the URL are kept.                                   |
-| `collectDetails`     | Boolean | No       | `false`                                | Open each listing to add accurate city, drive type, doors, engine size, seating capacity, and the full photo gallery. Slower and uses more requests. |
-| `results_wanted`     | Integer | No       | `20`                                   | Maximum number of listings to save. Minimum value is `1`.                                                                                            |
-| `max_pages`          | Integer | No       | `10`                                   | Safety cap on the number of listing pages to scan. Minimum value is `1`.                                                                             |
-| `proxyConfiguration` | Object  | No       | Apify residential proxy                | Proxy settings. Residential proxy is used by default for stable access.                                                                              |
+| Parameter            | Type    | Required | Default                                | Description                                                                                                                                                                                                |
+| -------------------- | ------- | -------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `startUrl`           | String  | No       | `https://uae.yallamotor.com/used-cars` | Public YallaMotor used-cars URL. Any country, city, make, model, price, or body-style filters in the URL are kept.                                                                                         |
+| `collectDetails`     | Boolean | No       | `false`                                | Open each listing to add its feature list, view count, service and accident history, warranty flag, area, country code, last updated date, and a higher resolution gallery. Slower and uses more requests. |
+| `results_wanted`     | Integer | No       | `20`                                   | Maximum number of listings to save. Minimum value is `1`.                                                                                                                                                  |
+| `max_pages`          | Integer | No       | `10`                                   | Safety cap on the number of listing pages to scan. Minimum value is `1`.                                                                                                                                   |
+| `proxyConfiguration` | Object  | No       | Apify residential proxy                | Proxy settings. Residential proxy is used by default for stable access.                                                                                                                                    |
 
 ## Output Data
 
-| Field                    | Type    | Description                          |
-| ------------------------ | ------- | ------------------------------------ |
-| `listing_id`             | Number  | Unique listing ID                    |
-| `title`                  | String  | Listing title                        |
-| `url`                    | String  | Direct listing URL                   |
-| `price_aed`              | Number  | Asking price as a number             |
-| `price_text`             | String  | Price with currency code             |
-| `currency`               | String  | Currency code                        |
-| `price_rating`           | String  | Deal rating label                    |
-| `price_valid_until`      | String  | Price validity date when published   |
-| `availability`           | String  | Availability value such as `InStock` |
-| `year`                   | Number  | Model year                           |
-| `mileage_km`             | Number  | Mileage in kilometers                |
-| `city`                   | String  | Listing city                         |
-| `fuel_type`              | String  | Fuel type                            |
-| `transmission`           | String  | Transmission type                    |
-| `regional_specs`         | String  | Regional specification label         |
-| `body_style`             | String  | Body style                           |
-| `drive_type`             | String  | Drive configuration                  |
-| `color`                  | String  | Exterior color                       |
-| `number_of_doors`        | Number  | Door count                           |
-| `number_of_cylinders`    | Number  | Cylinder count                       |
-| `engine_displacement_cc` | Number  | Engine size in cubic centimeters     |
-| `seating_capacity`       | Number  | Seat count                           |
-| `condition`              | String  | Condition value                      |
-| `seller_type`            | String  | Seller type                          |
-| `certified`              | String  | Certification label                  |
-| `featured`               | Boolean | Featured listing flag                |
-| `photos_count`           | Number  | Number of published photos           |
-| `make`                   | String  | Vehicle make                         |
-| `model`                  | String  | Vehicle model                        |
-| `description`            | String  | Listing description                  |
-| `seller_description`     | String  | Seller note from the listing card    |
-| `image_url`              | String  | Primary image URL                    |
-| `images`                 | Array   | Image URLs                           |
-| `source`                 | String  | Source hostname                      |
-| `source_page`            | String  | Listing page used for the record     |
-| `scraped_at`             | String  | ISO timestamp                        |
+| Field                    | Type    | Description                            |
+| ------------------------ | ------- | -------------------------------------- |
+| `listing_id`             | Number  | Unique listing ID                      |
+| `title`                  | String  | Listing title                          |
+| `url`                    | String  | Direct listing URL                     |
+| `price_aed`              | Number  | Asking price as a number               |
+| `price_text`             | String  | Price with currency code               |
+| `currency`               | String  | Currency code                          |
+| `price_rating`           | String  | Deal rating label                      |
+| `price_valid_until`      | String  | Price validity date when published     |
+| `posted_date`            | String  | Listing date as `YYYY-MM-DD`           |
+| `monthly_payment`        | Number  | Estimated monthly payment              |
+| `status`                 | String  | Listing status                         |
+| `availability`           | String  | Availability value such as `InStock`   |
+| `year`                   | Number  | Model year                             |
+| `mileage_km`             | Number  | Mileage in kilometers                  |
+| `city`                   | String  | Listing city                           |
+| `fuel_type`              | String  | Fuel type                              |
+| `transmission`           | String  | Transmission type                      |
+| `regional_specs`         | String  | Regional specification label           |
+| `body_style`             | String  | Body style                             |
+| `drive_type`             | String  | Drive configuration                    |
+| `color`                  | String  | Exterior color                         |
+| `interior_color`         | String  | Interior color                         |
+| `trim`                   | String  | Trim or version label                  |
+| `number_of_doors`        | Number  | Door count                             |
+| `number_of_cylinders`    | Number  | Cylinder count                         |
+| `engine_displacement_cc` | Number  | Engine size in cubic centimeters       |
+| `seating_capacity`       | Number  | Seat count                             |
+| `condition`              | String  | Condition value                        |
+| `seller_type`            | String  | Seller type                            |
+| `seller_name`            | String  | Seller name                            |
+| `seller_phone`           | String  | Seller phone                           |
+| `whatsapp_number`        | String  | WhatsApp number                        |
+| `dealer_name`            | String  | Dealer name                            |
+| `dealer_slug`            | String  | Dealer profile slug                    |
+| `dealer_logo`            | String  | Dealer logo URL                        |
+| `dealer_address`         | String  | Dealer address, with details enabled   |
+| `subtitle`               | String  | Seller headline                        |
+| `badges`                 | Array   | Listing labels                         |
+| `warranty_available`     | Boolean | Warranty advertised flag               |
+| `financing_available`    | Boolean | Financing advertised flag              |
+| `inspected`              | Boolean | Inspected flag                         |
+| `features`               | Array   | Feature list, with details enabled     |
+| `views`                  | Number  | View count, with details enabled       |
+| `service_history`        | String  | Service history, with details enabled  |
+| `accident_history`       | String  | Accident history, with details enabled |
+| `area`                   | String  | District or area                       |
+| `country_code`           | String  | Country code                           |
+| `last_updated`           | String  | Last update timestamp                  |
+| `video_url`              | String  | Listing video URL                      |
+| `inspection_report_url`  | String  | Inspection report link                 |
+| `certified`              | String  | Certification label                    |
+| `featured`               | Boolean | Featured listing flag                  |
+| `photos_count`           | Number  | Number of published photos             |
+| `make`                   | String  | Vehicle make                           |
+| `model`                  | String  | Vehicle model                          |
+| `description`            | String  | Listing description                    |
+| `seller_description`     | String  | Seller note from the listing card      |
+| `image_url`              | String  | Primary image URL                      |
+| `images`                 | Array   | Image URLs                             |
+| `source`                 | String  | Source hostname                        |
+| `source_page`            | String  | Listing page used for the record       |
+| `scraped_at`             | String  | ISO timestamp                          |
 
 ## Usage Examples
 
@@ -144,7 +196,7 @@ Use a filtered YallaMotor URL to keep the search narrow. This example collects T
 
 ### Full details and photo galleries
 
-Turn on `collectDetails` when you need the full specification set and gallery images. Expect a slower run.
+Turn on `collectDetails` when you need the feature list, view count, history labels, and higher resolution images. Expect a slower run.
 
 ```json
 {
@@ -220,7 +272,7 @@ Collect a larger sample for price monitoring. Apify residential proxy is enabled
 }
 ```
 
-City, drive type, doors, engine size, seating capacity, and the full gallery come from individual listing pages, so they appear when `collectDetails` is enabled. The default listing-page run still provides the core price, mileage, specification, and image fields.
+Most listing fields, including city, drive type, doors, engine size, seating capacity, seller contact, dealer, and the photo gallery, come from the listing page. A few fields need an individual listing page, so they appear when `collectDetails` is enabled: features, view count, service and accident history, warranty flag, area, country code, and the last updated date.
 
 ## Tips for Best Results
 
@@ -261,11 +313,11 @@ YallaMotor listings do not all publish the same details. Empty and placeholder v
 
 ### How many images does each record include?
 
-The default run includes the images published on the listing page. With `collectDetails` enabled, the Actor adds the full gallery and keeps up to 30 images per car.
+The default run includes the photo gallery published on the listing page. With `collectDetails` enabled, the Actor swaps in the higher resolution gallery and keeps up to 30 images per car.
 
 ### Can I collect full specifications without the photo gallery?
 
-The `collectDetails` option adds specifications and gallery images together. If you only need the core fields, leave it off.
+The `collectDetails` option adds the listing page fields and higher resolution gallery images together. If you only need the listing page data, leave it off.
 
 ### Can I export the data to CSV or Excel?
 
