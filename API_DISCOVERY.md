@@ -174,6 +174,7 @@ A page is accepted only when it contains a listing marker (`ItemList`, `Product`
 
 ## Verified runs
 
+- 2026-12-07: build 1.1.3 with the priority profile start check, cloud run `b8ddFjTSWYUkRU1lZ` finished `SUCCEEDED` with 10 records, no retries.
 - 2026-12-07: build 1.1.1 on `just_martin/yallamotor-cars-scraper`, cloud run `tqMgTvdRDLfyjuezQ` finished `SUCCEEDED` with 10 records from one listing page in about 3 seconds, default input.
 - 2026-12-07: local run with `collectDetails` enabled saved 5 records, then 3 records, with features, view count, history labels, area, and country code.
 - 2026-12-07: local run without details saved 8 records from a Toyota filtered URL, including dealer, gallery, posted date, and badges.
